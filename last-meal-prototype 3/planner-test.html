@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Meal: plan generator test</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --navy:#1f2a4d; --mustard:#e3a52a; --cream:#f4ecdc; --red:#c8402f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--cream); color:#1b1b1b; font:16px/1.5 'DM Sans', Helvetica, Arial, sans-serif; }
+  header { background:var(--navy); color:var(--cream); padding:24px max(4vw,16px); }
+  header h1 { margin:0 0 4px; font-size:30px; }
+  header p { margin:0; opacity:.8; }
+  main { display:grid; grid-template-columns:minmax(0,340px) minmax(0,1fr); gap:28px; padding:28px max(4vw,16px); }
+  @media (max-width:760px){ main{ grid-template-columns:1fr; } }
+  label { display:block; font-weight:700; margin:14px 0 4px; font-size:14px; }
+  input, select, textarea { width:100%; font:16px 'DM Sans', Helvetica, Arial, sans-serif; padding:8px; border:1px solid #9a8f7c; border-radius:6px; background:#fffaf0; }
+  textarea { min-height:170px; }
+  button { margin:14px 8px 0 0; padding:10px 14px; font:700 15px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; background:var(--navy); color:var(--cream); cursor:pointer; }
+  button.alt { background:var(--mustard); color:#1b1b1b; }
+  button:disabled { opacity:.45; cursor:default; }
+  .status { margin-top:14px; font-size:14px; min-height:42px; }
+  .bar { height:8px; background:#ddd2bd; border-radius:4px; overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; width:0; background:var(--mustard); }
+  .life { background:var(--navy); color:var(--cream); border-radius:8px; padding:14px 16px; margin-top:18px; font-size:15px; }
+  .life b { color:var(--mustard); font-size:22px; }
+  .card { background:#fffaf0; border:1px solid #d8ccb4; border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  .card h3 { margin:0 0 6px; font-size:18px; }
+  .card .c { font-weight:700; color:var(--navy); }
+  .card ol { margin:8px 0; padding-left:22px; }
+  .card .w { background:var(--mustard); padding:6px 10px; border-radius:6px; display:inline-block; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:10px; background:#ddd2bd; margin-left:6px; vertical-align:middle; }
+  .tag.llm { background:var(--navy); color:var(--cream); }
+  .near { font-size:14px; color:#4d4639; margin-top:6px; }
+  details { font-size:13px; margin-top:6px; } pre { white-space:pre-wrap; }
+  h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Plan generator test bench</h1>
+  <p>Runs on this laptop only. First load downloads the model once; after that the browser cache serves it.</p>
+</header>
+<main>
+  <section>
+    <label for="bday">Birthday</label>
+    <input id="bday" type="date" value="2003-05-01">
+    <label for="goals">Goals, one per line</label>
+    <textarea id="goals">become a UX designer
+work as a product designer
+own a house by the sea
+learn Korean
+run a marathon
+make my parents proud
+start a ceramics studio</textarea>
+    <label for="habit">Habit to break</label>
+    <input id="habit" value="procrastinating until midnight">
+    <label for="thr">Overlap threshold (0–1)</label>
+    <input id="thr" type="number" min="0" max="1" step="0.05" value="0.65">
+    <label for="size">Model</label>
+    <select id="size">
+      <option value="tuned">My fine-tuned model (Ollama on this laptop)</option>
+      <option value="medium">Qwen2.5 1.5B, about 1.2 GB (better plans)</option>
+      <option value="small">Qwen2.5 0.5B, about 0.5 GB (faster, weaker)</option>
+    </select>
+    <button id="loadBtn">Load model</button><button id="genBtn" class="alt">Generate plans</button><button id="nearBtn" class="alt">Find overlaps</button>
+    <div class="status" id="status">Model not loaded. "Generate plans" without loading shows the template fallback.</div>
+    <div class="bar"><i id="barFill"></i></div>
+    <div class="life" id="life"></div>
+  </section>
+  <section id="out"></section>
+</main>
+<script src="lifeTable.js"></script>
+<script src="planner.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const lines = () => $('goals').value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 10);
+
+  function showLife() {
+    const s = LifeTable.sentence($('bday').value, 'unisex');
+    if (!s) { $('life').textContent = 'Enter a birthday.'; return null; }
+    $('life').innerHTML = 'Age ' + s.age.toFixed(1) + '. About <b>' + s.yearsLeft.toFixed(1) + ' years</b> left on average.<br>' +
+      'In the game: report to prison in <b>' + s.days + ' days</b> (' + s.reportDate.toDateString() + ').<br>' +
+      s.sunrisesSeen.toLocaleString() + ' sunrises and ' + s.seasonsSeen + ' seasons have passed.';
+    return s;
+  }
+  $('bday').oninput = showLife; showLife();
+
+  $('loadBtn').onclick = async () => {
+    $('loadBtn').disabled = true;
+    if ($('size').value === 'tuned') {
+      try {
+        const info = await Planner.useOllama();
+        $('status').textContent = 'Ready: ' + info.model + '. Plans come from your fine-tuned model.';
+        $('barFill').style.width = '100%';
+      } catch (e) { $('status').textContent = e.message; $('loadBtn').disabled = false; }
+      return;
+    }
+    $('status').textContent = 'Checking for WebGPU…';
+    const gpu = await Planner.hasWebGPU();
+    $('status').textContent = gpu ? 'WebGPU found. Downloading model…' : 'No WebGPU (use Chrome or Edge). Falling back to the small model on CPU, which is slow.';
+    const t0 = performance.now();
+    try {
+      const info = await Planner.load({ size: $('size').value, onProgress: (p) => {
+        $('barFill').style.width = (p.fraction * 100).toFixed(1) + '%';
+        if (p.total) $('status').textContent = 'Downloading ' + (p.loaded / 1e6).toFixed(0) + ' / ' + (p.total / 1e6).toFixed(0) + ' MB';
+      }});
+      $('barFill').style.width = '100%';
+      $('status').textContent = 'Ready: ' + info.model + ' on ' + info.device + ' (' + info.dtype + '), loaded in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s.';
+    } catch (e) {
+      $('status').textContent = 'Model failed to load: ' + e + '. Plans will use templates.';
+      $('loadBtn').disabled = false;
+    }
+  };
+
+  function card(title, p, kind) {
+    const tag = p.source === 'llm' ? '<span class="tag llm">' + (p.tuned ? 'fine-tuned, ' : 'model, ') + p.ms + ' ms</span>' : '<span class="tag">template</span>';
+    return '<div class="card"><h3>' + (kind === 'habit' ? 'Habit: ' : '') + esc(title) + tag + '</h3>' +
+      '<div class="c">' + esc(p.concrete) + '</div><ol>' + p.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
+      '<div class="w">' + esc(p.this_week) + '</div>' +
+      (p.raw ? '<details><summary>Raw model output (rejected)</summary><pre>' + esc(p.raw) + '</pre></details>' : '') +
+      '<div class="near" data-goal="' + esc(title) + '"></div></div>';
+  }
+
+  $('genBtn').onclick = async () => {
+    const s = showLife(), ctx = { age: s ? s.age : 23 };
+    const goals = lines(); const habit = $('habit').value.trim();
+    $('out').innerHTML = '';
+    $('genBtn').disabled = true;
+    const t0 = performance.now();
+    for (const g of goals) {
+      const p = await Planner.plan(g, 'goal', ctx);
+      $('out').insertAdjacentHTML('beforeend', card(g, p, 'goal'));
+    }
+    if (habit) $('out').insertAdjacentHTML('beforeend', card(habit, await Planner.plan(habit, 'habit', ctx), 'habit'));
+    $('status').textContent += ' | ' + (goals.length + (habit ? 1 : 0)) + ' plans in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s.';
+    $('genBtn').disabled = false;
+  };
+
+  $('nearBtn').onclick = async () => {
+    $('nearBtn').disabled = true;
+    $('status').textContent = 'Loading the embedding model (about 23 MB)…';
+    try {
+      const goals = lines(), t = parseFloat($('thr').value) || 0.65;
+      const all = await Planner.duplicates(goals, 0);
+      let html = '<div class="card"><h3>Goal pairs by similarity (merge threshold ' + t + ')</h3>';
+      html += all.slice(0, 12).map((d) => (d.score >= t ? '<b>MERGE?</b> ' : '') + esc(d.a) + ' ≈ ' + esc(d.b) + ' (' + d.score.toFixed(2) + ')').join('<br>') + '</div>';
+      $('out').insertAdjacentHTML('afterbegin', html);
+      $('status').textContent = 'Embedding model ready. Pairs at or above the threshold would be offered for merging.';
+    } catch (e) { $('status').textContent = 'Embedding failed: ' + e; }
+    $('nearBtn').disabled = false;
+  };
+}
+</script>
+</body>
+</html>

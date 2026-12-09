@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Meal: blind comparison</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+  :root { --navy:#1f2a4d; --mustard:#e3a52a; --cream:#f4ecdc; --red:#c8402f; --ink:#1b1b1b; }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; background:var(--cream); color:var(--ink); font:16px/1.5 'DM Sans', Helvetica, Arial, sans-serif; }
+  header { background:var(--navy); color:var(--cream); padding:18px max(3vw,16px); }
+  header h1 { margin:0; font-size:26px; }
+  header p { margin:4px 0 0; opacity:.85; max-width:860px; }
+  main { padding:18px max(3vw,16px) 40px; max-width:1100px; }
+  section { background:#fffaf0; border:1px solid #d8ccb4; border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { margin:0 0 8px; font-size:18px; }
+  .goal { font-size:24px; font-weight:700; color:var(--navy); margin:4px 0 12px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:760px){ .pair { grid-template-columns:1fr; } }
+  .plan { background:#fff; border:2px solid #d8ccb4; border-radius:8px; padding:12px 14px; }
+  .plan h3 { margin:0 0 6px; font-size:15px; color:#6b604c; }
+  .plan .c { font-weight:700; }
+  .plan ol { margin:6px 0; padding-left:22px; }
+  .plan .w { background:#f3e2b5; border-radius:6px; padding:6px 9px; margin-top:6px; }
+  .plan .broken { color:var(--red); font-size:14px; white-space:pre-wrap; }
+  .votes { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  button { font:700 15px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; padding:11px 16px; background:var(--navy); color:var(--cream); cursor:pointer; min-height:44px; }
+  button.alt { background:transparent; color:var(--navy); border:1px solid var(--navy); }
+  button.mid { background:var(--mustard); color:var(--ink); }
+  label.file { display:inline-block; font:700 15px 'DM Sans', Helvetica, Arial, sans-serif; background:var(--navy); color:var(--cream); border-radius:6px; padding:11px 16px; cursor:pointer; }
+  label.file input { display:none; }
+  .hint { color:#5a4f3c; font-size:14px; }
+  .progress { height:8px; background:#e6dcc8; border-radius:4px; overflow:hidden; margin:8px 0; }
+  .progress i { display:block; height:100%; background:var(--mustard); }
+  table { border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  th, td { border:1px solid #d8ccb4; padding:6px 10px; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  .big { font-size:30px; font-weight:700; color:var(--navy); }
+  .hidden { display:none; }
+  input[type=text] { font:16px 'DM Sans', Helvetica, Arial, sans-serif; padding:8px; border:1px solid #a89c86; border-radius:6px; }
+  h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Which plan is better?</h1>
+  <p>For each goal, two models wrote a plan. You don't know which is which, and the sides are shuffled for every voter. Pick the plan you would rather follow: more specific, more doable, more yours.</p>
+</header>
+<main>
+  <section id="load">
+    <h2>Load results</h2>
+    <p class="hint">Load the <code>comparison.json</code> file from the Colab notebook.</p>
+    <label class="file">Choose comparison.json<input id="file" type="file" accept=".json"></label>
+    <div id="loadMsg" class="hint"></div>
+  </section>
+
+  <section id="start" class="hidden">
+    <h2>New voter</h2>
+    <p class="hint">Hand the laptop to a classmate. Their initials are only used to count votes per person.</p>
+    <input id="voter" type="text" maxlength="12" placeholder="Initials"> <button id="go">Start voting</button>
+  </section>
+
+  <section id="vote" class="hidden">
+    <div class="hint" id="count"></div>
+    <div class="progress"><i id="bar"></i></div>
+    <div class="goal" id="goal"></div>
+    <div class="pair"><div class="plan" id="A"></div><div class="plan" id="B"></div></div>
+    <div class="votes">
+      <button data-v="A">A is better</button>
+      <button data-v="B">B is better</button>
+      <button data-v="same" class="mid">About the same</button>
+      <button data-v="skip" class="alt">Skip</button>
+    </div>
+  </section>
+
+  <section id="results" class="hidden">
+    <h2>Results so far</h2>
+    <div id="summary"></div>
+    <div class="votes"><button id="next">Next voter</button><button id="export" class="alt">Download votes</button></div>
+  </section>
+
+  <section id="auto" class="hidden">
+    <h2>Automatic scores from the notebook</h2>
+    <div id="autoScores"></div>
+  </section>
+</main>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  let data = null, order = [], idx = 0, voter = '', sides = [];
+  const votes = [];   // { voter, goal, winner: 'tuned' | 'base' | 'same' }
+
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  $('file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.items) || !d.items.length || !d.items[0].base || !d.items[0].tuned) throw new Error('not a comparison.json');
+      data = d;
+      $('loadMsg').textContent = d.items.length + ' goals loaded.';
+      $('start').classList.remove('hidden'); renderAuto(); renderSummary();
+    } catch (err) { $('loadMsg').textContent = 'Could not read that file: ' + err.message; }
+  });
+
+  function planHTML(label, side) {
+    const p = side.plan;
+    if (!p || !p.concrete) return '<h3>Plan ' + label + '</h3><div class="broken">This model\'s answer could not be read as a plan:\n' + esc(String(side.raw || '').slice(0, 300)) + '</div>';
+    return '<h3>Plan ' + label + '</h3><div class="c">' + esc(p.concrete) + '</div><ol>' + (p.steps || []).map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol><div class="w">' + esc(p.this_week) + '</div>';
+  }
+
+  $('go').addEventListener('click', () => {
+    voter = $('voter').value.trim().toUpperCase() || 'V' + (new Set(votes.map((v) => v.voter)).size + 1);
+    order = shuffle(data.items.map((_, i) => i));
+    sides = order.map(() => (Math.random() < 0.5 ? ['tuned', 'base'] : ['base', 'tuned']));
+    idx = 0;
+    $('start').classList.add('hidden'); $('results').classList.add('hidden'); $('vote').classList.remove('hidden');
+    show();
+  });
+
+  function show() {
+    if (idx >= order.length) { $('vote').classList.add('hidden'); renderSummary(); $('results').classList.remove('hidden'); return; }
+    const it = data.items[order[idx]], [a, b] = sides[idx];
+    $('count').textContent = 'Voter ' + voter + ' · goal ' + (idx + 1) + ' of ' + order.length;
+    $('bar').style.width = (idx / order.length) * 100 + '%';
+    $('goal').textContent = it.goal + (it.age ? ' (age ' + it.age + ')' : '');
+    $('A').innerHTML = planHTML('A', it[a]); $('B').innerHTML = planHTML('B', it[b]);
+  }
+
+  document.querySelectorAll('#vote button').forEach((btn) => btn.addEventListener('click', () => {
+    const v = btn.dataset.v, it = data.items[order[idx]], [a, b] = sides[idx];
+    if (v !== 'skip') votes.push({ voter, goal: it.goal, winner: v === 'same' ? 'same' : v === 'A' ? a : b });
+    idx++; show();
+  }));
+
+  function renderSummary() {
+    if (!votes.length) { $('summary').innerHTML = '<p class="hint">No votes yet.</p>'; return; }
+    const c = { tuned: 0, base: 0, same: 0 };
+    for (const v of votes) c[v.winner]++;
+    const n = votes.length, decided = c.tuned + c.base;
+    const pct = (x) => Math.round((x / n) * 100) + '%';
+    const voters = [...new Set(votes.map((v) => v.voter))];
+    let rows = voters.map((vt) => {
+      const vs = votes.filter((v) => v.voter === vt);
+      return '<tr><td>' + esc(vt) + '</td><td>' + vs.filter((v) => v.winner === 'tuned').length + '</td><td>' + vs.filter((v) => v.winner === 'base').length + '</td><td>' + vs.filter((v) => v.winner === 'same').length + '</td></tr>';
+    }).join('');
+    // Sign test: if the models were equally good, how likely is a split at least this lopsided?
+    let p = null;
+    if (decided) {
+      const k = Math.max(c.tuned, c.base); let tail = 0;
+      const comb = (nn, kk) => { let r = 1; for (let i = 1; i <= kk; i++) r = r * (nn - kk + i) / i; return r; };
+      for (let i = k; i <= decided; i++) tail += comb(decided, i) * Math.pow(0.5, decided);
+      p = Math.min(1, 2 * tail);
+    }
+    $('summary').innerHTML =
+      '<p><span class="big">' + pct(c.tuned) + '</span> of votes preferred the <b>fine-tuned</b> model, ' + pct(c.base) + ' the <b>original</b> (game prompt with worked examples), ' + pct(c.same) + ' about the same. ' + n + ' votes from ' + voters.length + ' voter' + (voters.length > 1 ? 's' : '') + '.</p>' +
+      (p != null ? '<p class="hint">Sign test on the ' + decided + ' decided votes: p = ' + p.toFixed(3) + '. ' + (p < 0.05 ? 'A split this lopsided is unlikely to be chance.' : 'This could still be chance. More voters would tell.') + ' Votes from the same person are not fully independent, so treat this as a rough guide.</p>' : '') +
+      '<table><tr><th>Voter</th><th>Fine-tuned</th><th>Original</th><th>Same</th></tr>' + rows + '</table>';
+  }
+
+  function renderAuto() {
+    const m = data.meta || {}, s = m.auto_scores;
+    $('auto').classList.remove('hidden');
+    const pc = (x) => (x == null ? 'n/a' : Math.round(x * 100) + '%');
+    $('autoScores').innerHTML = (s ? '<table><tr><th></th><th>Valid JSON</th><th>Follows the rules</th><th>Unique steps</th><th>Copied from training</th></tr>' +
+      ['base', 'tuned'].map((k) => '<tr><td>' + (k === 'tuned' ? 'Fine-tuned' : 'Original') + '</td><td>' + pc(s[k].valid_json) + '</td><td>' + pc(s[k].follows_rules) + '</td><td>' + pc(s[k].unique_steps) + '</td><td>' + pc(s[k].copied_steps) + '</td></tr>').join('') + '</table>' +
+      '<p class="hint">Unique steps: higher is better (low means the model repeats itself). Copied from training: lower is better (high means it memorised your examples instead of writing new plans).</p>' : '') +
+      '<p class="hint">' + esc(m.model || '') + ' · ' + esc(m.train_examples) + ' training examples by ' + esc((m.writers || []).length) + ((m.writers || []).length === 1 ? ' writer · ' : ' writers · ') + esc(m.epochs) + ' epochs · final training loss ' + (m.final_train_loss != null ? (+m.final_train_loss).toFixed(3) : 'n/a') + ', validation loss ' + (m.final_val_loss != null ? (+m.final_val_loss).toFixed(3) : 'n/a') + '.</p>';
+  }
+
+  $('next').addEventListener('click', () => { $('results').classList.add('hidden'); $('voter').value = ''; $('start').classList.remove('hidden'); $('voter').focus(); });
+  $('export').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ votes }, null, 1)], { type: 'application/json' }));
+    a.download = 'votes.json'; document.body.appendChild(a); a.click(); a.remove();
+  });
+}
+</script>
+</body>
+</html>

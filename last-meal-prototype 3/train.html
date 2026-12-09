@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Meal: train the finger-touch classifier</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.11.13/lib/p5.min.js"></script>
+<script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --navy:#1f2a4d; --mustard:#e3a52a; --cream:#f4ecdc; --red:#c8402f; --ink:#1b1b1b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--cream); color:var(--ink); font:15px/1.45 'DM Sans', Helvetica, Arial, sans-serif; }
+  header { background:var(--navy); color:var(--cream); padding:18px 24px; }
+  header h1 { margin:0; font-size:26px; }
+  header p { margin:4px 0 0; opacity:.8; }
+  main { display:grid; grid-template-columns:minmax(0,640px) minmax(0,1fr); gap:24px; padding:20px 24px; align-items:start; }
+  @media (max-width:1100px){ main { grid-template-columns:1fr; } }
+  #stage canvas { display:block; width:100%; height:auto; border-radius:8px; }
+  section { background:#fffaf0; border:1px solid #d8ccb4; border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { margin:0 0 8px; font-size:17px; }
+  .row { display:grid; grid-template-columns:36px 70px minmax(0,1fr) 54px 92px; gap:8px; align-items:center; margin:6px 0; }
+  .key { font:700 14px monospace; background:var(--navy); color:var(--cream); border-radius:4px; text-align:center; padding:3px 0; }
+  .bar { height:10px; background:#e6dcc8; border-radius:5px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--mustard); }
+  .n { text-align:right; font-variant-numeric:tabular-nums; }
+  button { font:700 14px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; padding:9px 12px; background:var(--navy); color:var(--cream); cursor:pointer; margin:4px 6px 4px 0; }
+  button.rec { background:var(--mustard); color:var(--ink); padding:7px 8px; margin:0; }
+  button.rec.on { background:var(--red); color:var(--cream); }
+  button.alt { background:transparent; color:var(--navy); border:1px solid var(--navy); }
+  button:disabled { opacity:.45; cursor:default; }
+  label.file { display:inline-block; font:700 14px 'DM Sans', Helvetica, Arial, sans-serif; border:1px solid var(--navy); color:var(--navy); border-radius:6px; padding:8px 12px; cursor:pointer; margin:4px 6px 4px 0; }
+  label.file input { display:none; }
+  input[type=number] { width:72px; font:15px 'DM Sans', Helvetica, Arial, sans-serif; padding:5px; }
+  .status { margin-top:6px; min-height:20px; color:#5a4f3c; }
+  #loss { width:100%; height:120px; display:block; background:#f6efe1; border-radius:6px; margin-top:8px; }
+  table { border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  th, td { border:1px solid #d8ccb4; padding:4px 7px; text-align:right; font-size:13px; }
+  th { background:#efe5d2; }
+  td.hit { background:#f3d48c; font-weight:700; }
+  .pred .row { grid-template-columns:70px minmax(0,1fr) 54px; }
+  small { color:#5a4f3c; }
+  ol { margin:4px 0 0; padding-left:20px; }
+  h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Train the finger-touch classifier</h1>
+  <p>ml5 handPose finds 21 points on your hand. This page teaches a small neural network which finger your thumb is touching.</p>
+</header>
+<main>
+  <div>
+    <div id="stage"></div>
+    <section>
+      <h2>How to record good data</h2>
+      <ol>
+        <li>Hold a number key (or the Record button) while making that pose. It records 10 samples a second.</li>
+        <li>Aim for at least 200 samples per pose. More variety beats more samples.</li>
+        <li>While holding, move: tilt your hand, go nearer and farther, and switch hands halfway.</li>
+        <li><b>"none"</b> matters most. Record open hands, half-closed hands, a thumb hovering near (not touching) each finger, and a fist.</li>
+        <li>Save your data before training, so nothing is lost if the tab closes.</li>
+      </ol>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>1. Record</h2>
+      <div id="rows"></div>
+      <div class="status" id="recStatus">Waiting for the camera and hand model…</div>
+      <button id="saveData" class="alt">Save data</button>
+      <label class="file">Load data<input id="loadData" type="file" accept=".json"></label>
+      <button id="clearData" class="alt">Clear all</button>
+    </section>
+    <section>
+      <h2>2. Train</h2>
+      <div>Epochs <input id="epochs" type="number" value="80" min="5" max="500"> <button id="train">Train</button></div>
+      <small>20% of the samples, shuffled, are kept aside and never trained on. The table tests the model on them.</small>
+      <canvas id="loss" width="600" height="120"></canvas>
+      <div class="status" id="trainStatus"></div>
+      <div id="matrix"></div>
+    </section>
+    <section class="pred">
+      <h2>3. Try it live</h2>
+      <div id="pred"><small>Train a model, or load one, to see live predictions.</small></div>
+    </section>
+    <section>
+      <h2>4. Save the model for the game</h2>
+      <button id="saveModel" disabled>Save model</button>
+      <label class="file">Load a saved model<input id="loadModel" type="file" accept=".json,.bin" multiple></label>
+      <div class="status">Saving downloads 3 files: <code>model.json</code>, <code>model_meta.json</code> and <code>model.weights.bin</code>. Put them in a folder named <code>model</code> next to <code>index.html</code>. The game uses the model automatically if it finds one.</div>
+    </section>
+  </div>
+</main>
+<script src="handFeatures.js"></script>
+<script src="trainer.js"></script>
+</body>
+</html>

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Meal: write training examples</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+  :root { --navy:#1f2a4d; --mustard:#e3a52a; --cream:#f4ecdc; --red:#c8402f; --ink:#1b1b1b; --ok:#2f6b4f; }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; background:var(--cream); color:var(--ink); font:15px/1.5 'DM Sans', Helvetica, Arial, sans-serif; }
+  header { background:var(--navy); color:var(--cream); padding:18px max(3vw,16px); }
+  header h1 { margin:0; font-size:26px; }
+  header p { margin:4px 0 0; opacity:.85; max-width:900px; }
+  nav { display:flex; gap:6px; padding:12px max(3vw,16px) 0; }
+  nav button { background:transparent; color:var(--navy); border:1px solid var(--navy); }
+  nav button.on { background:var(--navy); color:var(--cream); }
+  main { display:grid; grid-template-columns:minmax(0,520px) minmax(0,1fr); gap:22px; padding:14px max(3vw,16px) 40px; align-items:start; }
+  @media (max-width:980px){ main { grid-template-columns:1fr; } }
+  section { background:#fffaf0; border:1px solid #d8ccb4; border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { margin:0 0 8px; font-size:17px; }
+  label { display:block; font-weight:700; font-size:13px; margin:10px 0 3px; }
+  input, select, textarea { width:100%; font:15px 'DM Sans', Helvetica, Arial, sans-serif; padding:7px 8px; border:1px solid #a89c86; border-radius:6px; background:#fff; }
+  textarea { min-height:90px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .three { display:grid; grid-template-columns:1fr 90px 1fr; gap:10px; }
+  button { font:700 14px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; padding:9px 12px; background:var(--navy); color:var(--cream); cursor:pointer; margin:8px 6px 0 0; }
+  button.alt { background:transparent; color:var(--navy); border:1px solid var(--navy); }
+  button.warn { background:var(--red); }
+  button:disabled { opacity:.45; cursor:default; }
+  label.file { display:inline-block; font:700 14px 'DM Sans', Helvetica, Arial, sans-serif; border:1px solid var(--navy); color:var(--navy); border-radius:6px; padding:8px 12px; cursor:pointer; margin:8px 6px 0 0; }
+  label.file input { display:none; }
+  .msg { font-size:13px; margin-top:3px; min-height:18px; }
+  .bad { color:var(--red); } .good { color:var(--ok); }
+  .checks { margin:10px 0 0; padding:8px 10px; border-radius:6px; background:#f6efe1; font-size:13px; }
+  .checks div::before { content:'✗ '; color:var(--red); font-weight:700; }
+  .checks div.pass::before { content:'✓ '; color:var(--ok); }
+  .cov { display:grid; grid-template-columns:120px minmax(0,1fr) 64px; gap:8px; align-items:center; font-size:13px; margin:4px 0; }
+  .bar { height:9px; background:#e6dcc8; border-radius:5px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--mustard); }
+  .ex { border-top:1px solid #e3d8c3; padding:9px 0; font-size:14px; }
+  .ex b { color:var(--navy); }
+  .ex ol { margin:3px 0; padding-left:20px; }
+  .ex .meta { font-size:12px; color:#6b604c; }
+  .ex button { padding:4px 9px; font-size:12px; margin-top:4px; }
+  .hint { font-size:13px; color:#5a4f3c; }
+  .hidden { display:none; }
+  code { background:#efe5d2; padding:1px 4px; border-radius:3px; }
+  .tg { display:flex; justify-content:space-between; gap:8px; border-top:1px solid #e3d8c3; padding:6px 0; font-size:14px; }
+  .tg button { margin:0; padding:3px 8px; font-size:12px; }
+  h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Write training examples for Last Meal</h1>
+  <p>Each example teaches the model one goal and the plan you wish it had written. Write plans you would actually follow: specific, small, with a real first step. Your work saves in this browser as you go.</p>
+</header>
+<nav>
+  <button id="tabTrain" class="on">Training examples</button>
+  <button id="tabTest">Test goals</button>
+  <button id="tabShare">Merge &amp; export</button>
+</nav>
+
+<main id="viewTrain">
+  <div>
+    <section>
+      <h2 id="formTitle">New example</h2>
+      <div class="two">
+        <div><label for="author">Your initials (who wrote this)</label><input id="author" maxlength="12" placeholder="e.g. JK"></div>
+        <div><label for="category">Category</label><select id="category"></select></div>
+      </div>
+      <div class="three">
+        <div><label for="kind">Type</label><select id="kind"><option value="goal">Life goal</option><option value="habit">Habit to break</option></select></div>
+        <div><label for="age">Age</label><input id="age" type="number" min="10" max="100" placeholder="22"></div>
+        <div></div>
+      </div>
+      <label for="goal">What the player typed (keep their wording, even if vague)</label>
+      <input id="goal" placeholder="e.g. be a better friend">
+      <label for="concrete">Concrete version (10 words max)</label>
+      <input id="concrete" placeholder="e.g. Call one close friend every Sunday this month">
+      <label for="s1">Step 1 (smallest, starts with a verb, 12 words max)</label><input id="s1">
+      <label for="s2">Step 2</label><input id="s2">
+      <label for="s3">Step 3</label><input id="s3">
+      <label for="week">This week: "On &lt;day and time&gt;, I will &lt;action&gt;."</label>
+      <input id="week" placeholder="On Sunday at 6pm, I will call Mina for 20 minutes.">
+      <div class="checks" id="checks"></div>
+      <button id="save">Save example</button><button id="cancel" class="alt hidden">Cancel edit</button>
+      <div class="msg" id="saveMsg"></div>
+    </section>
+    <section>
+      <h2>What makes a good example</h2>
+      <div class="hint">
+        <p><b>Vary the goals.</b> Include the vague ones people really type ("be happy", "make money", "find myself"). Those are where the model needs the most help.</p>
+        <p><b>Vary the people.</b> Change the age. A plan for a 19-year-old and a 45-year-old should differ.</p>
+        <p><b>Be concrete.</b> Use numbers, names of places or tools, and times. Avoid "explore", "consider", "research options", "stay motivated".</p>
+        <p><b>Keep it honest.</b> Don't copy plans from an AI chatbot. The point is that these are human-written, and some AI providers' terms forbid using their output to train models.</p>
+      </div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Coverage (target: 150 examples in total, across everyone)</h2>
+      <div id="coverage"></div>
+    </section>
+    <section>
+      <h2>Your examples <span id="countAll" class="hint"></span></h2>
+      <input id="filter" placeholder="Search your examples">
+      <div id="list"></div>
+    </section>
+  </div>
+</main>
+
+<main id="viewTest" class="hidden">
+  <div>
+    <section>
+      <h2>Test goals (about 25)</h2>
+      <p class="hint">These goals are <b>never trained on</b>. After training, both the original model and your fine-tuned model write plans for them, and classmates vote blind on which plan is better. Write only the goal, no plan. Ideally the test goals come from someone who didn't write training examples, so they're truly new to the model.</p>
+      <div class="three">
+        <div><label for="tKind">Type</label><select id="tKind"><option value="goal">Life goal</option><option value="habit">Habit to break</option></select></div>
+        <div><label for="tAge">Age</label><input id="tAge" type="number" min="10" max="100" placeholder="22"></div>
+        <div></div>
+      </div>
+      <label for="tGoal">Goal</label><input id="tGoal" placeholder="e.g. stop feeling stuck">
+      <button id="tAdd">Add test goal</button>
+      <div class="msg" id="tMsg"></div>
+    </section>
+  </div>
+  <div><section><h2>Test goals <span id="tCount" class="hint"></span></h2><div id="tList"></div></section></div>
+</main>
+
+<main id="viewShare" class="hidden">
+  <div>
+    <section>
+      <h2>1. Each writer: download a backup</h2>
+      <p class="hint">Downloads everything in this browser (examples and test goals) as one file. Send it to whoever trains the model.</p>
+      <button id="backup">Download backup</button>
+    </section>
+    <section>
+      <h2>2. The trainer: merge everyone's backups</h2>
+      <p class="hint">Pick one or more backup files. Duplicates (same goal and type) are skipped. Each example keeps its writer's initials.</p>
+      <label class="file">Merge backup files<input id="merge" type="file" accept=".json" multiple></label>
+      <div class="msg" id="mergeMsg"></div>
+    </section>
+    <section>
+      <h2>3. Download the two files for Colab</h2>
+      <p class="hint">Upload <code>train.jsonl</code> and <code>test_goals.json</code> in the notebook's upload cell.</p>
+      <button id="exportTrain">Download train.jsonl</button><button id="exportTest">Download test_goals.json</button>
+      <div class="msg" id="exportMsg"></div>
+    </section>
+    <section>
+      <h2>Start over</h2>
+      <button id="wipe" class="warn">Delete everything in this browser</button>
+    </section>
+  </div>
+  <div><section><h2>Dataset summary</h2><div id="summary"></div></section></div>
+</main>
+
+<script>
+{
+  // Must match TUNED_SYSTEM in planner.js: the model is trained and run with this exact text.
+  const SYSTEM = 'You are the planner in the game Last Meal. Turn the person\'s goal, or the habit they want to break, into JSON with the keys "concrete", "steps" and "this_week". "concrete": the goal made specific and measurable, at most 10 words. "steps": exactly 3 actions, each at most 12 words, each starting with a verb, smallest first. "this_week": one action they can finish within 7 days, written as "On <day and time>, I will <action>."';
+  const CATS = [
+    ['career', 'Career & work', 30], ['money', 'Money & home', 20], ['relationships', 'Family, friends, love', 20],
+    ['health', 'Health & body', 15], ['learning', 'Learning & skills', 15], ['creative', 'Creative work', 15],
+    ['travel', 'Travel & place', 10], ['vague', 'Vague / meaning ("be happy")', 15], ['habit', 'Habits to break', 10]
+  ];
+  const VAGUE = /\b(explore|consider|research options|stay motivated|believe in yourself|think about|try to)\b/i;
+  const KEY = 'lastmeal-dataset-v1';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const words = (s) => String(s).trim().split(/\s+/).filter(Boolean).length;
+  const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+
+  let state = { author: '', examples: [], testGoals: [] };
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && saved.examples) state = saved; } catch (e) { /* storage blocked: work in memory */ }
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } };
+  let editing = null;
+
+  $('category').innerHTML = CATS.map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('');
+  $('author').value = state.author || '';
+  $('author').addEventListener('input', () => { state.author = $('author').value.trim().toUpperCase(); persist(); });
+  $('kind').addEventListener('change', () => { if ($('kind').value === 'habit') $('category').value = 'habit'; check(); });
+
+  // ---------- checks (same rules the game uses to accept a plan) ----------
+  function rules() {
+    const f = { goal: $('goal').value.trim(), concrete: $('concrete').value.trim(), s: [$('s1').value.trim(), $('s2').value.trim(), $('s3').value.trim()], week: $('week').value.trim() };
+    const dup = state.examples.some((e) => e !== editing && e.kind === $('kind').value && norm(e.goal) === norm(f.goal));
+    const inTest = state.testGoals.some((t) => norm(t.goal) === norm(f.goal));
+    const r = [
+      ['Initials filled in', !!$('author').value.trim()],
+      ['Goal filled in, not already in your examples', !!f.goal && !dup],
+      ['Goal is not one of the test goals', !inTest],
+      ['Concrete version: 1–10 words', words(f.concrete) >= 1 && words(f.concrete) <= 10],
+      ['3 steps, each 2–12 words', f.s.every((x) => words(x) >= 2 && words(x) <= 12)],
+      ['Steps start with a verb, not "I" or "You"', f.s.every((x) => !/^(i|you|we|maybe)\b/i.test(x))],
+      ['This week starts "On …, I will …" and ends with a period', /^On .+, I will .+\.$/.test(f.week) && words(f.week) <= 25],
+      ['No vague words (explore, consider, research options…)', ![f.concrete, ...f.s, f.week].some((x) => VAGUE.test(x))]
+    ];
+    return { f, r, ok: r.every(([, p]) => p) };
+  }
+  function check() {
+    const { r, ok } = rules();
+    $('checks').innerHTML = r.map(([t, p]) => '<div class="' + (p ? 'pass' : '') + '">' + t + '</div>').join('');
+    $('save').disabled = !ok;
+  }
+  ['goal', 'concrete', 's1', 's2', 's3', 'week', 'author', 'age'].forEach((id) => $(id).addEventListener('input', check));
+
+  function clearForm() {
+    for (const id of ['goal', 'concrete', 's1', 's2', 's3', 'week']) $(id).value = '';
+    editing = null; $('formTitle').textContent = 'New example'; $('save').textContent = 'Save example'; $('cancel').classList.add('hidden');
+    check(); $('goal').focus();
+  }
+
+  $('save').addEventListener('click', () => {
+    const { f, ok } = rules();
+    if (!ok) return;
+    const ex = {
+      author: $('author').value.trim().toUpperCase(), category: $('category').value, kind: $('kind').value,
+      age: $('age').value ? +$('age').value : null, goal: f.goal,
+      plan: { concrete: f.concrete, steps: f.s, this_week: f.week }, at: Date.now()
+    };
+    if (editing) Object.assign(editing, ex); else state.examples.push(ex);
+    persist(); render();
+    $('saveMsg').innerHTML = '<span class="good">Saved. ' + state.examples.length + ' examples in this browser.</span>';
+    clearForm();
+  });
+  $('cancel').addEventListener('click', clearForm);
+
+  function edit(i) {
+    const e = state.examples[i]; editing = e;
+    $('category').value = e.category; $('kind').value = e.kind; $('age').value = e.age || '';
+    $('goal').value = e.goal; $('concrete').value = e.plan.concrete;
+    [$('s1').value, $('s2').value, $('s3').value] = e.plan.steps; $('week').value = e.plan.this_week;
+    $('formTitle').textContent = 'Editing example'; $('save').textContent = 'Save changes'; $('cancel').classList.remove('hidden');
+    check(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function render() {
+    const counts = Object.fromEntries(CATS.map(([v]) => [v, 0]));
+    for (const e of state.examples) counts[e.category] = (counts[e.category] || 0) + 1;
+    $('coverage').innerHTML = CATS.map(([v, l, t]) => '<div class="cov"><span>' + l + '</span><span class="bar"><i style="width:' + Math.min(100, (counts[v] / t) * 100) + '%"></i></span><span>' + counts[v] + ' / ' + t + '</span></div>').join('') +
+      '<div class="hint" style="margin-top:6px">Total ' + state.examples.length + ' / 150. Splitting by category among writers keeps the set balanced.</div>';
+    const q = norm($('filter').value);
+    const rows = state.examples.map((e, i) => [e, i]).filter(([e]) => !q || norm(e.goal + ' ' + e.plan.concrete + ' ' + e.plan.steps.join(' ')).includes(q)).reverse();
+    $('countAll').textContent = '(' + state.examples.length + ')';
+    $('list').innerHTML = rows.map(([e, i]) => '<div class="ex"><div class="meta">' + esc(e.author) + ' · ' + esc(e.category) + ' · ' + esc(e.kind) + (e.age ? ' · age ' + e.age : '') + '</div>' +
+      '<b>' + esc(e.goal) + '</b> → ' + esc(e.plan.concrete) + '<ol>' + e.plan.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' + esc(e.plan.this_week) +
+      '<div><button class="alt" data-edit="' + i + '">Edit</button><button class="alt" data-del="' + i + '">Delete</button></div></div>').join('') || '<p class="hint">No examples yet.</p>';
+    renderTests(); renderSummary();
+  }
+  $('filter').addEventListener('input', render);
+  $('list').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.edit) edit(+b.dataset.edit);
+    if (b.dataset.del) {
+      if (b.dataset.armed) { state.examples.splice(+b.dataset.del, 1); persist(); render(); }
+      else { b.dataset.armed = '1'; b.textContent = 'Click again to delete'; }
+    }
+  });
+
+  // ---------- test goals ----------
+  $('tAdd').addEventListener('click', () => {
+    const g = $('tGoal').value.trim();
+    if (!g) return;
+    if (state.testGoals.some((t) => norm(t.goal) === norm(g))) { $('tMsg').innerHTML = '<span class="bad">Already a test goal.</span>'; return; }
+    if (state.examples.some((e) => norm(e.goal) === norm(g))) { $('tMsg').innerHTML = '<span class="bad">This goal is already a training example. A test goal must be new to the model.</span>'; return; }
+    state.testGoals.push({ goal: g, kind: $('tKind').value, age: $('tAge').value ? +$('tAge').value : null, author: (state.author || '').toUpperCase() });
+    persist(); $('tGoal').value = ''; $('tMsg').innerHTML = '<span class="good">Added.</span>'; render(); $('tGoal').focus();
+  });
+  $('tGoal').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('tAdd').click(); });
+  function renderTests() {
+    $('tCount').textContent = '(' + state.testGoals.length + ' / 25)';
+    $('tList').innerHTML = state.testGoals.map((t, i) => '<div class="tg"><span>' + esc(t.goal) + ' <span class="hint">· ' + esc(t.kind) + (t.age ? ' · age ' + t.age : '') + '</span></span><button class="alt" data-tdel="' + i + '">Remove</button></div>').join('') || '<p class="hint">No test goals yet.</p>';
+  }
+  $('tList').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-tdel]'); if (b) { state.testGoals.splice(+b.dataset.tdel, 1); persist(); render(); } });
+
+  // ---------- merge & export ----------
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const userMsg = (kind, goal, age) => (kind === 'habit' ? 'Habit to break: ' : 'Goal: ') + goal + '\nPerson: ' + (age ? 'age ' + age : 'adult');
+
+  $('backup').addEventListener('click', () => {
+    download('lastmeal-backup-' + (state.author || 'anon') + '.json', JSON.stringify({ format: 'lastmeal-dataset-v1', ...state }, null, 1), 'application/json');
+  });
+  $('merge').addEventListener('change', async (ev) => {
+    let added = 0, tAdded = 0, skipped = 0;
+    for (const file of ev.target.files) {
+      try {
+        const d = JSON.parse(await file.text());
+        for (const e of d.examples || []) {
+          if (!e.goal || !e.plan || !Array.isArray(e.plan.steps)) continue;
+          if (state.examples.some((x) => x.kind === e.kind && norm(x.goal) === norm(e.goal))) { skipped++; continue; }
+          state.examples.push(e); added++;
+        }
+        for (const t of d.testGoals || []) {
+          if (!t.goal || state.testGoals.some((x) => norm(x.goal) === norm(t.goal))) continue;
+          state.testGoals.push(t); tAdded++;
+        }
+      } catch (err) { $('mergeMsg').innerHTML = '<span class="bad">Could not read ' + esc(file.name) + '.</span>'; }
+    }
+    persist(); render();
+    $('mergeMsg').innerHTML = '<span class="good">Added ' + added + ' examples and ' + tAdded + ' test goals. Skipped ' + skipped + ' duplicates.</span>';
+    ev.target.value = '';
+  });
+  $('exportTrain').addEventListener('click', () => {
+    const testSet = new Set(state.testGoals.map((t) => norm(t.goal)));
+    const usable = state.examples.filter((e) => !testSet.has(norm(e.goal)));
+    const lines = usable.map((e) => JSON.stringify({
+      conversations: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: userMsg(e.kind, e.goal, e.age) },
+        { role: 'assistant', content: JSON.stringify({ concrete: e.plan.concrete, steps: e.plan.steps, this_week: e.plan.this_week }) }
+      ],
+      meta: { author: e.author, category: e.category, kind: e.kind }
+    }));
+    download('train.jsonl', lines.join('\n') + '\n', 'application/jsonl');
+    $('exportMsg').innerHTML = '<span class="good">train.jsonl: ' + usable.length + ' examples' + (usable.length < state.examples.length ? ' (' + (state.examples.length - usable.length) + ' left out because they match a test goal)' : '') + '.</span>';
+  });
+  $('exportTest').addEventListener('click', () => {
+    const items = state.testGoals.map((t) => ({ goal: t.goal, kind: t.kind, age: t.age, user: userMsg(t.kind, t.goal, t.age) }));
+    download('test_goals.json', JSON.stringify({ system: SYSTEM, items }, null, 1), 'application/json');
+    $('exportMsg').innerHTML = '<span class="good">test_goals.json: ' + items.length + ' goals.</span>';
+  });
+  let wipeArmed = false;
+  $('wipe').addEventListener('click', () => {
+    if (!wipeArmed) { wipeArmed = true; $('wipe').textContent = 'Click again: this deletes every example and test goal here'; setTimeout(() => { wipeArmed = false; $('wipe').textContent = 'Delete everything in this browser'; }, 4000); return; }
+    state = { author: state.author, examples: [], testGoals: [] }; persist(); render(); wipeArmed = false; $('wipe').textContent = 'Delete everything in this browser';
+  });
+  function renderSummary() {
+    const by = (k) => state.examples.reduce((m, e) => (m[e[k]] = (m[e[k]] || 0) + 1, m), {});
+    const fmt = (o) => Object.entries(o).map(([k, v]) => esc(k) + ': ' + v).join(' · ') || 'none';
+    $('summary').innerHTML = '<p><b>' + state.examples.length + '</b> training examples, <b>' + state.testGoals.length + '</b> test goals.</p>' +
+      '<p><b>Writers</b><br>' + fmt(by('author')) + '</p><p><b>Categories</b><br>' + fmt(by('category')) + '</p><p><b>Types</b><br>' + fmt(by('kind')) + '</p>' +
+      '<p class="hint">For your write-up: number of writers, how many examples each, and how they were told to write them (this page\'s rules). That is your dataset\'s collection method.</p>';
+  }
+
+  // ---------- tabs ----------
+  const views = { tabTrain: 'viewTrain', tabTest: 'viewTest', tabShare: 'viewShare' };
+  for (const [t, v] of Object.entries(views)) $(t).addEventListener('click', () => {
+    for (const [t2, v2] of Object.entries(views)) { $(t2).classList.toggle('on', t2 === t); $(v2).classList.toggle('hidden', v2 !== v); }
+  });
+  render(); check();
+}
+</script>
+</body>
+</html>

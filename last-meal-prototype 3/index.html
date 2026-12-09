@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Meal: finger goals</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.11.13/lib/p5.min.js"></script>
+<script src="https://unpkg.com/ml5@1.2.1/dist/ml5.min.js"></script>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --navy:#1f2a4d; --mustard:#e3a52a; --cream:#f4ecdc; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--navy); overflow:hidden; font-family:'DM Sans', Helvetica, Arial, sans-serif; }
+  canvas { display:block; }
+  #setup { position:fixed; inset:0; display:grid; place-items:center; background:var(--navy); color:var(--cream); z-index:2; overflow:auto; padding:24px; }
+  #setup .box { width:min(560px,100%); }
+  #setup h1 { font-size:42px; margin:0 0 6px; letter-spacing:.5px; }
+  #setup p { margin:0 0 16px; opacity:.8; }
+  #setup label { display:block; font-weight:700; margin:12px 0 4px; font-size:14px; }
+  #setup input, #setup select, #setup textarea { width:100%; font:16px 'DM Sans', Helvetica, Arial, sans-serif; padding:8px; border:0; border-radius:6px; background:var(--cream); color:#1b1b1b; }
+  #setup textarea { min-height:150px; }
+  #setup .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  #setup .check { display:flex; gap:8px; align-items:center; margin-top:14px; font-weight:400; }
+  #setup .check input { width:auto; }
+  #setup button { margin-top:18px; padding:12px 18px; font:700 17px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; background:var(--mustard); color:#1b1b1b; cursor:pointer; }
+  #setup button.ghost, #merge button.ghost { background:transparent; color:var(--cream); border:1px solid var(--cream); }
+  #setup button:disabled { opacity:.5; cursor:default; }
+  #status { margin-top:12px; min-height:20px; color:var(--mustard); }
+  #merge { display:none; margin-top:14px; padding:16px; border-radius:8px; background:#2c3a66; }
+  #merge p { margin:0 0 6px; opacity:1; font-weight:700; }
+  #merge button { display:block; width:100%; margin-top:10px; text-align:left; }
+  #setup small { display:block; margin-top:14px; opacity:.7; line-height:1.45; }
+  h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
+</style>
+</head>
+<body>
+<div id="setup" style="display:none">
+  <div class="box">
+    <h1>Last Meal</h1>
+    <p>First, answer the following.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="20" placeholder="First name" autocomplete="given-name">
+    <label for="goals">Goals, one per line (up to 8)</label>
+    <textarea id="goals" placeholder="a job, a home, a person, a skill…"></textarea>
+    <label for="habit">A habit you want to get rid of (optional)</label>
+    <input id="habit" placeholder="e.g. scrolling in bed">
+    <label for="bday">Birthday</label>
+    <input id="bday" type="date">
+    <label class="check"><input id="useAI" type="checkbox" checked> Write the action steps with the in-browser AI model</label>
+    <select id="size" style="margin-top:6px">
+      <option value="tuned">My fine-tuned model (Ollama on this laptop)</option>
+      <option value="medium">Qwen2.5 1.5B, about 1.2 GB download (better)</option>
+      <option value="small">Qwen2.5 0.5B, about 0.5 GB (faster)</option>
+    </select>
+    <button id="start">Start</button> <button id="sample" class="ghost" type="button">Fill sample goals</button>
+    <div id="status" role="status"></div>
+    <div id="merge"></div>
+    <small>Touch a fingertip with your thumb to read its next step. Hold to keep that goal.<br>
+      Keys: 1–8 simulate a touch on a goal, D shows tracking debug, R clears everything for the next player, S saves a screenshot.<br>
+      Use Chrome. The camera needs localhost or https (see README).</small>
+  </div>
+</div>
+<script src="handFeatures.js"></script>
+<script src="lifeTable.js"></script>
+<script src="planner.js"></script>
+<script src="intro.js"></script>
+<script src="lifegrid.js"></script>
+<script src="call.js"></script>
+<script src="sketch.js"></script>
+<script>
+document.getElementById('sample').addEventListener('click', () => {
+  document.getElementById('goals').value = 'become a UX designer\nwork as a product designer\nown a house by the sea\nlearn Korean\nrun a marathon\nmake my parents proud\nstart a ceramics studio';
+  document.getElementById('habit').value = 'procrastinating until midnight';
+  document.getElementById('bday').value = '2003-05-01';
+  document.getElementById('name').value = 'Claire';
+});
+</script>
+</body>
+</html>
