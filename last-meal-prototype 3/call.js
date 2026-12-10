@@ -169,7 +169,7 @@ function drawCall() {
     // name and subtitle
     const tx = ax + r + h * 0.22;
     textFont(SANS); textAlign(LEFT, CENTER);
-    fill(255); textStyle(BOLD); textSize(h * 0.25); text('Unknown Number', tx, cyB - h * 0.14);
+    fill(255); textStyle(NORMAL); textSize(h * 0.25); text('Unknown Number', tx, cyB - h * 0.14);
     textStyle(NORMAL); textSize(h * 0.19); fill(255, 255, 255, 165);
     let sub = 'Audio call';
     if (call.phase === 'ring' && call.missed) sub += '  ·  ' + call.missed + ' missed';

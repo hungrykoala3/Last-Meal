@@ -150,3 +150,17 @@ After the life grid's sentence fades, a call notification slides into the top-ri
 **Ringtone:** an original two-burst ring made in code. To use your own sound, add `sounds/ringtone.mp3`, but only a sound you have the rights to. Apple's iPhone ringtones are copyrighted.
 
 **Controls:** click Accept or Decline. Enter also accepts, and Esc declines.
+
+## The last screen: the menu (`images/menu.png`)
+
+After the player commits to their last goal (and habit), the menu card drops from the top, overshoots slightly, swings and settles. Then each course fills in under its heading:
+
+| Course | What it shows |
+|---|---|
+| Appetizer | The first small bite: this week's action and its due date |
+| Entree | The next step |
+| Main | The goal itself, the player's last meal, in mustard |
+| Dessert | The habit plan, or another step if no habit was entered |
+| On the house | "Now you know what to do." under the card's printed line |
+
+The text shrinks to fit each section's space. Timings and positions are in `MENU` in `sketch.js`. If `images/menu.png` is missing, the old plain end screen appears instead.

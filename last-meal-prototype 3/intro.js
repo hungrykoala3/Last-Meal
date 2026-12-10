@@ -8,9 +8,14 @@
 const INTRO = { facade: 3.5, zoom: 6, fade: 1, titleAt: 1.5, liftAt: 3.5, liftDur: 1.6, promptAt: 5.6 };
 let intro = { t0: 0, tableT0: -1, windows: [], target: null, layoutW: 0, layoutH: 0 };
 let titleImg = null, titleReady = false;   // images/title.png: the handwritten LAST MEAL
+let forkImg = null, forkReady = false, knifeImg = null, knifeReady = false;   // images/fork.png, images/knife.png
+let glassImg = null, glassReady = false;                                     // images/wineglass.png
 
 function startIntro() {
   if (!titleImg) titleImg = loadImage('images/title.png', () => { titleReady = true; }, () => console.warn('[intro] images/title.png missing, using typed title'));
+  if (!forkImg) forkImg = loadImage('images/fork.png', () => { forkReady = true; }, () => console.warn('[intro] images/fork.png missing'));
+  if (!knifeImg) knifeImg = loadImage('images/knife.png', () => { knifeReady = true; }, () => console.warn('[intro] images/knife.png missing'));
+  if (!glassImg) glassImg = loadImage('images/wineglass.png', () => { glassReady = true; }, () => console.warn('[intro] images/wineglass.png missing'));
   state = 'intro';
   intro.t0 = millis(); intro.tableT0 = -1;
   intro.layoutW = 0;                                  // force a fresh layout
@@ -129,6 +134,17 @@ function drawFacade(t, zoomT) {
 }
 
 // ---------- the table, first person ----------
+// A cutlery photo lying on the table: bottom of the handle at (x, y), pointing away, with a soft shadow.
+function drawCutleryPhoto(img, x, y, len, ang) {
+  const w = len * img.width / img.height;
+  push(); translate(x, y); rotate(ang);
+  drawingContext.shadowColor = 'rgba(40,26,14,0.35)'; drawingContext.shadowBlur = len * 0.03;
+  drawingContext.shadowOffsetX = len * 0.02; drawingContext.shadowOffsetY = len * 0.015;
+  image(img, -w / 2, -len, w, len);
+  pop();
+  drawingContext.shadowColor = 'rgba(0,0,0,0)'; drawingContext.shadowBlur = 0; drawingContext.shadowOffsetX = 0; drawingContext.shadowOffsetY = 0;
+}
+
 function drawTable(tt) {
   const W = width, H = height, cx = W / 2;
   background(18, 24, 46);
@@ -147,16 +163,29 @@ function drawTable(tt) {
 
   const py = H * 0.73, pw = W * 0.34, ph = H * 0.13;
   // fork, knife, glass
-  stroke(C.cream); strokeWeight(Math.max(3, W * 0.005)); strokeCap(ROUND);
-  const fx = cx - pw * 0.72;
-  line(fx, py + ph * 0.6, fx + W * 0.012, py - ph * 0.6);
-  for (let i = -1; i <= 1; i++) line(fx + W * 0.012 + i * W * 0.006, py - ph * 0.6, fx + W * 0.015 + i * W * 0.007, py - ph * 1.05);
-  const kx = cx + pw * 0.72;
-  line(kx, py + ph * 0.6, kx - W * 0.012, py - ph * 0.9);
+  // fork (left) and knife (right): your photos, handle toward you, same spots and tilt as before
+  const fx = cx - pw * 0.72, kx = cx + pw * 0.72, len = ph * 1.7, tilt = Math.atan2(W * 0.012, ph * 1.65);
+  if (forkReady && knifeReady) {
+    drawCutleryPhoto(forkImg, fx, py + ph * 0.6, len, tilt);
+    drawCutleryPhoto(knifeImg, kx, py + ph * 0.6, len, -tilt);
+    stroke(C.cream);
+  } else {                                                   // fallback: the simple drawn ones
+    stroke(C.cream); strokeWeight(Math.max(3, W * 0.005)); strokeCap(ROUND);
+    line(fx, py + ph * 0.6, fx + W * 0.012, py - ph * 0.6);
+    for (let i = -1; i <= 1; i++) line(fx + W * 0.012 + i * W * 0.006, py - ph * 0.6, fx + W * 0.015 + i * W * 0.007, py - ph * 1.05);
+    line(kx, py + ph * 0.6, kx - W * 0.012, py - ph * 0.9);
+  }
   noFill(); strokeWeight(2.5);
-  const gx = cx + pw * 0.95, gy = H * 0.55;
-  arc(gx, gy, W * 0.06, H * 0.12, 0, PI); line(gx - W * 0.03, gy, gx + W * 0.03, gy);
-  line(gx, gy + H * 0.06, gx, gy + H * 0.11); ellipse(gx, gy + H * 0.115, W * 0.04, H * 0.015);
+  const kxG = cx + pw * 0.72, gx = kxG - W * 0.04, gy = py - ph * 0.75 - H * 0.12;   // just left of the knife's far end
+  if (glassReady) {                                          // your wine glass photo, standing where the drawn one was
+    const gh = H * 0.21, gw = gh * glassImg.width / glassImg.height, footY = gy + H * 0.12;
+    noStroke(); fill(40, 26, 14, 45); ellipse(gx + gw * 0.08, footY, gw * 0.95, H * 0.018);   // soft shadow under the foot
+    image(glassImg, gx - gw / 2, footY - gh, gw, gh);
+    image(glassImg, gx - gw / 2, footY - gh, gw, gh);       // drawn twice: clear glass is faint on a light table
+  } else {                                                   // fallback: the simple drawn glass
+    arc(gx, gy, W * 0.06, H * 0.12, 0, PI); line(gx - W * 0.03, gy, gx + W * 0.03, gy);
+    line(gx, gy + H * 0.06, gx, gy + H * 0.11); ellipse(gx, gy + H * 0.115, W * 0.04, H * 0.015);
+  }
   noStroke();
 
   // the plate
@@ -197,11 +226,14 @@ function drawTable(tt) {
   textFont(SANS); textAlign(CENTER, CENTER); noStroke();
   if (tt > INTRO.promptAt) {
     const pa = 255 * constrain((tt - INTRO.promptAt) / 0.8, 0, 1) * (0.75 + 0.25 * sin(tt * 3));
-    const msg = 'The plate is empty. Click to sit down.';
-    textSize(Math.max(18, W * 0.018)); const mw = textWidth(msg) + 36;
-    fill(C.navy[0], C.navy[1], C.navy[2], pa * 0.9); rect(cx - mw / 2, H * 0.53 - 24, mw, 48, 24);
-    fill(C.cream[0], C.cream[1], C.cream[2], pa);
-    text(msg, cx, H * 0.53);
+    // written on the empty plate itself, two lines sized to fit inside the rim
+    const lines = ['The plate is empty.', 'Click to sit down.'];
+    const py = H * 0.73, pw = W * 0.34, ph = H * 0.13;
+    textSize(100); const widest = Math.max(...lines.map((l) => textWidth(l)));
+    const ts = Math.min(pw * 0.58 / widest * 100, ph * 0.26);
+    textSize(ts); fill(C.navy[0], C.navy[1], C.navy[2], pa);
+    text(lines[0], cx, py - ts * 0.6);
+    text(lines[1], cx, py + ts * 0.6);
   }
 }
 

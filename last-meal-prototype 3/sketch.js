@@ -43,6 +43,7 @@ let touch = { slot: -1, start: 0, last: 0, done: false };
 let daysTotal = 56, daysLeft = 56, ctx = { age: 23 };
 let notice = '', noticeUntil = 0, betweenUntil = 0, burning = [];
 let touchNet = null, touchStatus = 'touch: distance rules';
+let menuImg = null, menuReady = false, endT0 = 0;   // images/menu.png: your menu card for the last screen
 let aiStatus = '', camError = '', debug = false, view = { s: 1, ox: 0, oy: 0 };
 
 function setup() {
@@ -51,6 +52,7 @@ function setup() {
   // Canvas text only uses a web font once it has loaded; ask for all faces up front.
   if (document.fonts) ['400 16px "DM Sans"', '700 16px "DM Sans"', '400 16px "DM Serif Display"'].forEach((f) => document.fonts.load(f));
   document.getElementById('start').addEventListener('click', startGame);
+  menuImg = loadImage('images/menu.png', () => { menuReady = true; }, () => console.warn('images/menu.png missing: plain end screen'));
   startIntro();                        // intro.js: windows → zoom → the table
   probeSoundFiles();                   // call.js: looks for sounds/message.* and sounds/ringtone.*
   loadTouchNet();
@@ -290,9 +292,9 @@ function onHold(g) {
   } else if (state === 'final') {
     finalGoal.kept = true;
     if (habitItem) { state = 'habit'; showNotice('One more thing on the plate: the habit.'); }
-    else { state = 'end'; daysLeft = 0; }
+    else { state = 'end'; daysLeft = 0; endT0 = millis(); }
   } else if (state === 'habit') {
-    state = 'end'; daysLeft = 0;
+    state = 'end'; daysLeft = 0; endT0 = millis();
   }
 }
 
@@ -567,7 +569,83 @@ function drawHUD() {
   text(aiStatus + '    ' + touchStatus + '    D debug · R next player · S save', 24, height - 16);
 }
 
+// ---------- the last screen: your menu drops in, then each course is filled in ----------
+const MENU = {
+  drop: 1.4,          // seconds for the card to fall into place
+  firstItem: 0.35,    // pause after it lands
+  itemGap: 0.55,      // between courses appearing
+  itemFade: 0.7,
+  W: 777, H: 1684,    // menu.png's own size; slots below are in its pixels
+  // [course, top of text, bottom of space] — just under each heading printed on the card
+  slots: [['appetizer', 438, 612], ['entree', 678, 882], ['main', 948, 1142], ['dessert', 1206, 1388], ['house', 1512, 1650]]
+};
+
+function menuCourses() {
+  const p = finalGoal.plan, due = new Date(); due.setDate(due.getDate() + 7);
+  const by = due.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  return {
+    appetizer: p.this_week + ' Do it by ' + by + '.',          // the first small bite: this week
+    entree: p.steps[0] || '',                                  // the next step
+    main: finalGoal.label,                                     // the goal itself: your last meal
+    dessert: habitItem ? habitItem.plan.this_week : (p.steps[1] || ''),
+    house: 'Now you know what to do.'
+  };
+}
+
+// Biggest size (up to maxSize) at which the text fits the slot.
+function fitText(str, maxSize, boxW, boxH, font) {
+  textFont(font);
+  for (let sz = maxSize; sz > 8; sz -= 0.5) {
+    textSize(sz);
+    const lines = wrapLines(str, boxW);
+    if (lines.length * sz * 1.3 <= boxH) return { sz, lines };
+  }
+  textSize(8); return { sz: 8, lines: wrapLines(str, boxW) };
+}
+
 function drawEnd() {
+  if (!menuReady) { drawEndPlain(); return; }
+  const t = (millis() - endT0) / 1000;
+  noStroke(); fill(14, 18, 34); rect(0, 0, width, height);     // solid: nothing from the game shows behind the menu
+
+  // card size and the drop: falls from above, overshoots a touch, swings and settles
+  const ch = Math.min(height * 0.94, (width - 40) * MENU.H / MENU.W), cw = ch * MENU.W / MENU.H, sc = ch / MENU.H;
+  const restY = (height - ch) / 2, d = constrain(t / MENU.drop, 0, 1);
+  const c1 = 1.2, ease = 1 + (c1 + 1) * Math.pow(d - 1, 3) + c1 * Math.pow(d - 1, 2);      // ease-out with a small overshoot
+  const y = lerp(-ch - 30, restY, ease);
+  const swing = Math.sin(t * 5.5) * 0.035 * Math.exp(-t * 1.6) * (t < MENU.drop + 2 ? 1 : 0);
+  push();
+  translate(width / 2, y); rotate(swing);
+  drawingContext.shadowColor = 'rgba(0,0,0,0.55)'; drawingContext.shadowBlur = 30; drawingContext.shadowOffsetY = 14;
+  image(menuImg, -cw / 2, 0, cw, ch);
+  drawingContext.shadowColor = 'rgba(0,0,0,0)'; drawingContext.shadowBlur = 0; drawingContext.shadowOffsetY = 0;
+
+  // the courses, one after another once the card has landed
+  const courses = menuCourses(), boxW = cw * 0.78;
+  MENU.slots.forEach(([key, top, bottom], i) => {
+    const start = MENU.drop + MENU.firstItem + i * MENU.itemGap;
+    const a = constrain((t - start) / MENU.itemFade, 0, 1);
+    if (a <= 0 || !courses[key]) return;
+    const isMain = key === 'main', isHouse = key === 'house';
+    const font = isMain || isHouse ? SERIF : SANS;
+    const { sz, lines } = fitText(courses[key], (isMain ? 46 : isHouse ? 40 : 31) * sc, boxW, (bottom - top) * sc, font);
+    textFont(font); textSize(sz); textStyle(NORMAL); textAlign(CENTER, TOP); noStroke();
+    const col = isMain ? C.mustard : [238, 232, 220];
+    fill(col[0], col[1], col[2], 255 * a);
+    const lift = (1 - a) * 8;
+    lines.forEach((l, k) => text(l, 0, top * sc + lift + k * sz * 1.3));
+  });
+  pop();
+  textFont(SANS);
+
+  if (t > MENU.drop + MENU.firstItem + 5 * MENU.itemGap + 1) {
+    textSize(13); textAlign(RIGHT, BOTTOM); fill(C.cream[0], C.cream[1], C.cream[2], 130);
+    text('S saves this screen · R clears everything for the next player', width - 20, height - 14);
+  }
+}
+
+// Fallback if images/menu.png is missing.
+function drawEndPlain() {
   noStroke(); fill(C.navy[0], C.navy[1], C.navy[2], 235); rect(0, 0, width, height);
   const due = new Date(); due.setDate(due.getDate() + 7);
   const cx = width / 2, w = Math.min(width - 48, 760);
