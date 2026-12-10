@@ -13,16 +13,27 @@
   html, body { margin:0; height:100%; background:var(--navy); overflow:hidden; font-family:'DM Sans', Helvetica, Arial, sans-serif; }
   canvas { display:block; }
   #setup { position:fixed; inset:0; display:grid; place-items:center; background:var(--navy); color:var(--cream); z-index:2; overflow:auto; padding:24px; }
+  /* moving gradient behind the questions (background.js); navy shows until it loads */
+  #shader-background { position:fixed; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }   /* -1: above #setup's navy, below the questions */
+  #shader-background canvas { display:block; }
+  /* navy tint over the gradient so the cream text stays readable; raise .5 for darker, lower for brighter */
+  #shader-background::after { content:''; position:absolute; inset:0; background:rgba(31,42,77,.5); }
+  #setup .lead, #setup label { text-shadow:0 1px 8px rgba(15,20,40,.55); }
   #setup .box { width:min(560px,100%); }
   #setup h1 { font-size:42px; margin:0 0 6px; letter-spacing:.5px; }
   #setup p { margin:0 0 16px; opacity:.8; }
-  #setup label { display:block; font-weight:700; margin:12px 0 4px; font-size:14px; }
-  #setup input, #setup select, #setup textarea { width:100%; font:16px 'DM Sans', Helvetica, Arial, sans-serif; padding:8px; border:0; border-radius:6px; background:var(--cream); color:#1b1b1b; }
-  #setup textarea { min-height:150px; }
+  #setup label { display:block; font-weight:700; margin:16px 0 6px 6px; font-size:14px; }
+  #setup input, #setup select, #setup textarea { width:100%; font:16px 'DM Sans', Helvetica, Arial, sans-serif; padding:12px 18px; border:1px solid rgba(244,236,220,.14); border-radius:999px; background:rgba(244,236,220,.08); color:var(--cream); outline:none; box-shadow:inset 0 1px 6px rgba(0,0,0,.18); transition:background .25s, box-shadow .25s, border-color .25s; }
+  #setup textarea { min-height:150px; border-radius:22px; resize:vertical; line-height:1.55; }
+  #setup select { border-radius:16px; }
+  #setup input::placeholder, #setup textarea::placeholder { color:rgba(244,236,220,.4); }
+  #setup input:focus, #setup select:focus, #setup textarea:focus { background:rgba(244,236,220,.13); border-color:rgba(227,165,42,.55); box-shadow:0 0 0 4px rgba(227,165,42,.16), inset 0 1px 6px rgba(0,0,0,.12); }
+  #setup input[type=date] { color-scheme:dark; }
+  #setup input[type=checkbox] { width:auto; box-shadow:none; }
   #setup .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
   #setup .check { display:flex; gap:8px; align-items:center; margin-top:14px; font-weight:400; }
   #setup .check input { width:auto; }
-  #setup button { margin-top:18px; padding:12px 18px; font:700 17px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:6px; background:var(--mustard); color:#1b1b1b; cursor:pointer; }
+  #setup button { margin-top:18px; padding:12px 26px; font:700 17px 'DM Sans', Helvetica, Arial, sans-serif; border:0; border-radius:999px; background:var(--mustard); color:#1b1b1b; cursor:pointer; }
   #setup button.ghost, #merge button.ghost { background:transparent; color:var(--cream); border:1px solid var(--cream); }
   #setup button:disabled { opacity:.5; cursor:default; }
   #status { margin-top:12px; min-height:20px; color:var(--mustard); }
@@ -30,42 +41,82 @@
   #merge p { margin:0 0 6px; opacity:1; font-weight:700; }
   #merge button { display:block; width:100%; margin-top:10px; text-align:left; }
   #setup small { display:block; margin-top:14px; opacity:.7; line-height:1.45; }
+  #setup .page { transition: opacity .45s ease, transform .45s ease; }
+  #setup .page.hidden { display:none; }
+  #setup .page.enter { opacity:0; transform:translateY(14px); }
+  #setup .lead { font-family:'DM Serif Display', Georgia, serif; font-size:22px; line-height:1.4; opacity:.92; margin:4px 0 22px; }
+  #setup .opt { font-weight:400; opacity:.7; }
+  #page1 .lead { text-align:center; text-wrap:balance; }
+  /* text that runs to more than one line is centred */
+  .form2 .lead, #setup .msg, #status, #merge { text-align:center; text-wrap:balance; }
+  #merge button { text-align:center; }
+  #setup .msg { min-height:22px; margin-top:10px; color:var(--mustard); font-size:14px; }
+  #setup .facilitator { margin-top:28px; padding-top:12px; border-top:1px solid rgba(244,236,220,.2); font-size:14px; }
+  #setup .facilitator summary { cursor:pointer; opacity:.55; }
+  #setup .facilitator select { margin-top:6px; }
+  /* page 2: your lettering top-left (same size and spot as your layout), the form in the space on the right */
+  #page2 { position:fixed; inset:0; overflow:auto; }
+  #page2 .crave { position:absolute; left:1.1vw; top:9.2vh; width:50.6vw; height:auto; pointer-events:none; user-select:none; }
+  #page2 .form2 { position:absolute; right:5vw; top:50%; transform:translateY(-50%); width:min(500px, 38vw); }
+  #page2 .form2 .lead { font-size:20px; }
+  @media (max-width: 900px) {
+    #page2 .crave { position:static; display:block; width:92vw; margin:4vh auto 0; }
+    #page2 .form2 { position:static; transform:none; width:auto; max-width:560px; margin:0 auto 6vh; padding:0 4vw; }
+  }
   h1, h2, h3 { font-family:'DM Serif Display', Georgia, serif; font-weight:400; letter-spacing:.2px; }
 </style>
 </head>
 <body>
 <div id="setup" style="display:none">
-  <div class="box">
-    <h1>Last Meal</h1>
-    <p>First, answer the following.</p>
+  <div id="shader-background" aria-hidden="true"></div>
+  <!-- Page 1: who you are -->
+  <div class="box page" id="page1">
+    <p class="lead">Before we begin the dining experience, I need you to answer some questions.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="20" placeholder="First name" autocomplete="given-name">
-    <label for="goals">Goals, one per line (up to 8)</label>
-    <textarea id="goals" placeholder="a job, a home, a person, a skill…"></textarea>
-    <label for="habit">A habit you want to get rid of (optional)</label>
-    <input id="habit" placeholder="e.g. scrolling in bed">
-    <label for="bday">Birthday</label>
+    <label for="bday">Your birthday</label>
     <input id="bday" type="date">
-    <label class="check"><input id="useAI" type="checkbox" checked> Write the action steps with the in-browser AI model</label>
-    <select id="size" style="margin-top:6px">
-      <option value="tuned">My fine-tuned model (Ollama on this laptop)</option>
-      <option value="medium">Qwen2.5 1.5B, about 1.2 GB download (better)</option>
-      <option value="small">Qwen2.5 0.5B, about 0.5 GB (faster)</option>
-    </select>
-    <button id="start">Start</button> <button id="sample" class="ghost" type="button">Fill sample goals</button>
-    <div id="status" role="status"></div>
+    <div class="msg" id="msg1" role="status"></div>
+    <button id="next" type="button">Continue</button>
+  </div>
+
+  <!-- Page 2: what you want -->
+  <div class="page hidden" id="page2">
+    <img class="crave" src="images/hungry.png" alt="What are you hungry for? You deserve to crave anything in this world.">
+    <div class="form2">
+    <p class="lead">Write down what you want from your life, one per line: a job, a home, a person, a skill. Up to eight.</p>
+    <label for="goals">Your goals</label>
+    <textarea id="goals" placeholder="become a nurse&#10;live by the sea&#10;learn to play piano"></textarea>
+    <label for="habit">Anything you'd like to leave off your plate? <span class="opt">(a habit, optional)</span></label>
+    <input id="habit" placeholder="e.g. scrolling in bed">
+    <div class="msg" id="status" role="status"></div>
     <div id="merge"></div>
-    <small>Touch a fingertip with your thumb to read its next step. Hold to keep that goal.<br>
-      Keys: 1–8 simulate a touch on a goal, D shows tracking debug, R clears everything for the next player, S saves a screenshot.<br>
-      Use Chrome. The camera needs localhost or https (see README).</small>
+    <button id="back" type="button" class="ghost">Back</button> <button id="start" type="button">I'm ready</button>
+
+    <details class="facilitator">
+      <summary>Facilitator settings</summary>
+      <label class="check"><input id="useAI" type="checkbox" checked> Write the action steps with an AI model</label>
+      <select id="size">
+        <option value="tuned">My fine-tuned model (Ollama on this laptop)</option>
+        <option value="medium">Qwen2.5 1.5B, about 1.2 GB download (better)</option>
+        <option value="small">Qwen2.5 0.5B, about 0.5 GB (faster)</option>
+      </select>
+      <button id="sample" class="ghost" type="button">Fill sample answers</button>
+      <small>Keys during play: 1–8 simulate a touch on a goal, D shows tracking debug, R clears everything for the next player, S saves a screenshot. Use Chrome through Live Server.</small>
+    </details>
+    </div>
   </div>
 </div>
 <script src="handFeatures.js"></script>
 <script src="lifeTable.js"></script>
+<script src="vendor/shadergradient.bundle.js"></script>
+<script src="background.js"></script>
 <script src="planner.js"></script>
+<script src="categories.js"></script>
 <script src="intro.js"></script>
 <script src="lifegrid.js"></script>
 <script src="call.js"></script>
+<script src="bell.js"></script>
 <script src="sketch.js"></script>
 <script>
 document.getElementById('sample').addEventListener('click', () => {

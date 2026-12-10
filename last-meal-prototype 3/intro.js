@@ -15,17 +15,20 @@ function startIntro() {
   if (!titleImg) titleImg = loadImage('images/title.png', () => { titleReady = true; }, () => console.warn('[intro] images/title.png missing, using typed title'));
   if (!forkImg) forkImg = loadImage('images/fork.png', () => { forkReady = true; }, () => console.warn('[intro] images/fork.png missing'));
   if (!knifeImg) knifeImg = loadImage('images/knife.png', () => { knifeReady = true; }, () => console.warn('[intro] images/knife.png missing'));
+  loadCaptions();
   if (!glassImg) glassImg = loadImage('images/wineglass.png', () => { glassReady = true; }, () => console.warn('[intro] images/wineglass.png missing'));
   state = 'intro';
   intro.t0 = millis(); intro.tableT0 = -1;
   intro.layoutW = 0;                                  // force a fresh layout
   $id('setup').style.display = 'none';
+  stopShaderBackground();
 }
 
 function introDone() {
   state = 'setup';
   $id('setup').style.display = 'grid';
-  setTimeout(() => $id('name').focus(), 50);
+  startShaderBackground();                         // background.js: the moving gradient
+  showPage(1);                                     // sketch.js: always start on the name & birthday page
 }
 
 function introClick() {
@@ -237,14 +240,33 @@ function drawTable(tt) {
   }
 }
 
-function drawCaption(str, a) {
+// The two opening captions are the player's own handwriting (images/caption_*.png, cream on transparent).
+// Same navy box, place and fade as before; the typed line is only a fallback if an image is missing.
+const CAPTIONS = [
+  { file: 'images/caption_windows.png',   text: 'Every window has someone in it.',            lines: 1 },   // shown first
+  { file: 'images/caption_wondering.png', text: 'Each of them is wondering what comes next.', lines: 2 },   // then this
+];
+function loadCaptions() {
+  for (const c of CAPTIONS) if (!c.img) c.img = loadImage(c.file, () => { c.ready = true; }, () => console.warn('[intro] ' + c.file + ' missing'));
+}
+
+function drawCaption(cap, a) {
   if (a <= 0) return;
-  textFont(SERIF); textSize(Math.max(22, width * 0.022)); textStyle(NORMAL); textAlign(LEFT, BOTTOM);
-  const pad = 16, tw = textWidth(str);
+  const ts = Math.max(22, width * 0.022), pad = 16;
+  if (cap.ready) {
+    const ih = ts * (cap.lines === 1 ? 1.9 : 3.3), iw = ih * cap.img.width / cap.img.height;
+    const bw = iw + pad * 2, bh = ih + pad * 1.4, by = height - 26 - bh;
+    noStroke(); fill(C.navy[0], C.navy[1], C.navy[2], a * 0.85);
+    rect(24, by, bw, bh, 6);
+    tint(255, a); image(cap.img, 24 + pad, by + pad * 0.7, iw, ih); noTint();
+    return;
+  }
+  textFont(SERIF); textSize(ts); textStyle(NORMAL); textAlign(LEFT, BOTTOM);
+  const tw = textWidth(cap.text);
   noStroke(); fill(C.navy[0], C.navy[1], C.navy[2], a * 0.85);
   rect(24, height - 80, tw + pad * 2, 54, 6);
   fill(C.cream[0], C.cream[1], C.cream[2], a);
-  text(str, 24 + pad, height - 38);
+  text(cap.text, 24 + pad, height - 38);
   textFont(SANS);
 }
 
@@ -257,7 +279,7 @@ function drawIntro() {
     const zoomT = (t - INTRO.facade) / INTRO.zoom;
     drawFacade(t, zoomT);
     const capA = 255 * constrain(t / 0.8, 0, 1) * (1 - constrain((zoomT - 0.55) / 0.3, 0, 1));
-    drawCaption(t < INTRO.facade + 1.2 ? 'Every window has someone in it.' : 'Each of them is wondering what comes next.', capA);
+    drawCaption(t < INTRO.facade + 1.2 ? CAPTIONS[0] : CAPTIONS[1], capA);
     const fadeT = (t - INTRO.facade - INTRO.zoom) / INTRO.fade;                 // dip to dark
     if (fadeT > 0) { noStroke(); fill(18, 24, 46, 255 * constrain(fadeT, 0, 1)); rect(0, 0, width, height); }
   } else {

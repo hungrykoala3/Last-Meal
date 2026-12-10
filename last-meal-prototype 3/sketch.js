@@ -22,8 +22,12 @@ const CFG = {
   callFallbackLine: "Hey, don't be relieved. {N} years is NOT a long time. Think that you've got {N} days to really get your life together, and prioritize the things in life that YOU find the most meaningful. You, not others. I believe in you, okay?",
   touchModel: 'auto', // 'auto': use model/ from train.html if it exists, else distance rules · 'rules' · 'classifier'
   minConfidence: 0.75,// classifier must be at least this sure before a touch counts
-  labelMode: 'along', // 'along': label runs along the finger from its tip · 'flat': horizontal above the tip
-  labelWidth: 210,    // max length of a fingertip label in px; longer goals end in "…" until touched
+  labelSize: 19,      // fingertip label text size (px); the touched one grows to labelSize + 5
+  labelWidth: 230,    // max length of a fingertip label in px; longer goals end in "…" until touched
+  bigD: [0.5, 1.6, 1.1], // camera starts: D-number zooms in (s), stays huge (s), flies to the top-left (s)
+  washAlpha: 70,      // dark tint over the camera picture (0 = raw camera, 255 = no camera)
+  hintColor: [178, 182, 240], // instructions panel: lavender blue (text on it is navy)
+  hintY: 0.64,        // instructions: vertical position as a share of screen height (below the face)
 };
 
 const VW = 640, VH = 480;
@@ -45,6 +49,8 @@ let notice = '', noticeUntil = 0, betweenUntil = 0, burning = [];
 let touchNet = null, touchStatus = 'touch: distance rules';
 let menuImg = null, menuReady = false, endT0 = 0;   // images/menu.png: your menu card for the last screen
 let aiStatus = '', camError = '', debug = false, view = { s: 1, ox: 0, oy: 0 };
+let bigD = { pending: false, t0: -1 };
+let hintNow = null;   // instruction lines; drawn before the goals so labels stay on top   // the huge D-number when the camera first comes on
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -52,6 +58,9 @@ function setup() {
   // Canvas text only uses a web font once it has loaded; ask for all faces up front.
   if (document.fonts) ['400 16px "DM Sans"', '700 16px "DM Sans"', '400 16px "DM Serif Display"'].forEach((f) => document.fonts.load(f));
   document.getElementById('start').addEventListener('click', startGame);
+  document.getElementById('next').addEventListener('click', nextPage);
+  document.getElementById('back').addEventListener('click', () => showPage(1));
+  for (const id of ['name', 'bday']) document.getElementById(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') nextPage(); });
   menuImg = loadImage('images/menu.png', () => { menuReady = true; }, () => console.warn('images/menu.png missing: plain end screen'));
   startIntro();                        // intro.js: windows → zoom → the table
   probeSoundFiles();                   // call.js: looks for sounds/message.* and sounds/ringtone.*
@@ -98,6 +107,24 @@ const $id = (id) => document.getElementById(id);
 const escHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let starting = false, playerId = 0;
 
+// ---------- the two onboarding pages ----------
+function showPage(n) {
+  const show = $id('page' + n), hide = $id('page' + (n === 1 ? 2 : 1));
+  hide.classList.add('hidden');
+  show.classList.remove('hidden'); show.classList.add('enter');
+  requestAnimationFrame(() => requestAnimationFrame(() => show.classList.remove('enter')));   // fade + rise in
+  setTimeout(() => $id(n === 1 ? 'name' : 'goals').focus(), 60);
+  $id('msg1').textContent = ''; $id('status').textContent = '';
+}
+
+// Page 1 → page 2, once there is a name and a real birthday.
+function nextPage() {
+  const name = $id('name').value.trim(), age = LifeTable.ageFromBirthday($id('bday').value);
+  if (!name) { $id('msg1').textContent = 'May I have your name?'; $id('name').focus(); return; }
+  if (age == null || age < 5 || age > 110) { $id('msg1').textContent = 'Please enter your birthday.'; $id('bday').focus(); return; }
+  showPage(2);
+}
+
 // Ask the player which wording to keep when two goals mean nearly the same thing.
 function askMerge(a, b) {
   return new Promise((resolve) => {
@@ -139,7 +166,7 @@ async function startGame() {
   ensureAudio();                       // unlock sound while we still have the click
   const val = (id) => $id(id).value;
   let lines = [...new Set(val('goals').split('\n').map((s) => s.trim()).filter(Boolean))].slice(0, 8);
-  if (!lines.length) { $id('status').textContent = 'Write at least one goal.'; return; }
+  if (!lines.length) { $id('status').textContent = 'Write at least one thing you want.'; $id('goals').focus(); return; }
   starting = true; $id('start').disabled = true;
   lines = await mergeOverlaps(lines);
   starting = false; $id('start').disabled = false;
@@ -153,10 +180,14 @@ async function startGame() {
   goals = lines.map((t, i) => makeItem(t, 'goal', i));
   const habit = val('habit').trim();
   habitItem = habit ? makeItem(habit, 'habit', 0) : null;
+  // categories.js: colour each goal by its kind (keywords now, embeddings for the leftovers)
+  Categories.categorizeAll(habitItem ? goals.concat([habitItem]) : goals)
+    .then((all) => console.log('[categories]', all.map((g) => g.text + ' → ' + g.cat + ' (' + g.catBy + ')').join(' | ')));
   let n = goals.length; totalRounds = 0;
   while (n > 1) { n = Math.ceil(n / 2); totalRounds++; }
 
   $id('setup').style.display = 'none';
+  stopShaderBackground();             // free the GPU for the camera and hand tracking
   if (!video) {                       // camera and hand model start once and stay on between players
     video = createCapture(VIDEO, { flipped: true });
     video.size(VW, VH);
@@ -182,7 +213,7 @@ function afterCall() {
 }
 
 function makeItem(text, kind, order) {
-  return { text, label: text, kind, plan: Planner.templatePlan(text, kind), kept: false, keptAt: 0,
+  return { text, label: text, kind, cat: Categories.categorize(text, kind), plan: Planner.templatePlan(text, kind), kept: false, keptAt: 0,
            alive: true, attention: 0, order, pos: null, thumb: null, vis: false };
 }
 
@@ -236,7 +267,39 @@ function startRound(r) {
   daysLeft = roundDays[0];
   roundStart = millis();
   touch = { slot: -1, start: 0, last: 0, done: false };
-  showNotice(r === 0 ? 'Bureau of Remaining Time: you report in ' + daysTotal + ' days.' : daysLeft + ' days left. Keep ' + keepLimit + '.');
+  if (r === 0) bigD = { pending: true, t0: -1 };   // notice comes after the big D-number
+  else showNotice(daysLeft + ' days left. Keep ' + keepLimit + '.');
+}
+
+// ---------- the big D-number: fills the screen when the camera comes on, then flies to the top-left ----------
+const bigDTotal = () => (CFG.bigD[0] + CFG.bigD[1] + CFG.bigD[2]) * 1000;
+const bigDActive = () => bigD.t0 >= 0 && millis() - bigD.t0 < bigDTotal();
+function updateBigD() {
+  if (bigD.pending && trackerReady && video && video.elt.readyState >= 2) {
+    bigD.pending = false; bigD.t0 = millis();
+    roundStart = bigD.t0 + bigDTotal();            // the round clock starts once it has landed
+  }
+  if (bigD.t0 >= 0 && !bigD.noticed && !bigDActive()) {
+    bigD.noticed = true;
+    showNotice('Time remaining: ' + daysTotal + ' days');
+  }
+}
+const easeIO3 = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+function drawDNumber() {
+  const str = 'D-' + daysLeft, small = 60, home = { x: 24, y: 16 };
+  textFont(SERIF); textStyle(NORMAL); textAlign(LEFT, TOP); noStroke(); fill(C.mustard);
+  if (!bigDActive()) { if (bigD.pending) return; textSize(small); text(str, home.x, home.y); return; }
+  const t = (millis() - bigD.t0) / 1000, [a, h, m] = CFG.bigD;
+  textSize(100);
+  const k = textWidth(str) / 100;                  // width per px of text size
+  const big = Math.min((width * 0.9) / k, height * 0.85);
+  let size, x, y, alpha = 255;
+  const cx = (sz) => (width - k * sz) / 2, cy = (sz) => (height - sz * 0.95) / 2;
+  if (t < a) { const u = easeIO3(t / a); size = big * (0.85 + 0.15 * u); alpha = 255 * u; x = cx(size); y = cy(size); }
+  else if (t < a + h) { size = big; x = cx(size); y = cy(size); }
+  else { const u = easeIO3(Math.min(1, (t - a - h) / m)); size = lerp(big, small, u); x = lerp(cx(big), home.x, u); y = lerp(cy(big), home.y, u); }
+  fill(C.mustard[0], C.mustard[1], C.mustard[2], alpha); textSize(size);
+  textShadowOn(18); text(str, x, y); textShadowOff();
 }
 
 function endRound(reason) {
@@ -250,12 +313,13 @@ function endRound(reason) {
   touch = { slot: -1, start: 0, last: 0, done: true };
   for (const g of alive) if (!g.kept) {
     g.alive = false;
-    burning.push({ label: g.label, pos: g.pos ? { x: g.pos.x, y: g.pos.y } : { x: width / 2, y: height / 2 }, t0: millis() });
+    burning.push({ label: g.label, cat: g.cat, pos: g.pos ? { x: g.pos.x, y: g.pos.y } : { x: width / 2, y: height / 2 }, t0: millis() });
   }
   kept.sort((a, b) => a.keptAt - b.keptAt).forEach((g, i) => { g.order = i; });  // first kept → index finger
   daysLeft = roundDays[1];
   state = 'between';
   betweenUntil = millis() + 3200;
+  playRoundBell();   // bell.js: ding ding ding at the end of every round (time up or enough goals kept)
   showNotice(reason === 'time' ? 'Time ran out. It kept what you touched most.' : burning.length + ' let go. ' + daysLeft + ' days left.');
 }
 
@@ -408,18 +472,19 @@ function draw() {
   view.s = Math.max(width / VW, height / VH);
   view.ox = (width - VW * view.s) / 2; view.oy = (height - VH * view.s) / 2;
   if (video) image(video, view.ox, view.oy, VW * view.s, VH * view.s);
-  noStroke(); fill(C.navy[0], C.navy[1], C.navy[2], 150); rect(0, 0, width, height);   // dusk wash
+  noStroke(); fill(C.navy[0], C.navy[1], C.navy[2], CFG.washAlpha); rect(0, 0, width, height);   // light dusk wash
 
-  if (!trackerReady) roundStart = millis();     // the clock waits for the model
+  if (!trackerReady || bigD.pending) roundStart = millis();     // the clock waits for the model and the big D-number
+  updateBigD();
   updateHands();
   classifyHands();
   if (debug) drawDebug();
 
   const active = activeItems();
   layout(active);
-  if (state === 'play' || state === 'final' || state === 'habit') detectTouch(active);
+  if ((state === 'play' && !bigDActive() && !bigD.pending) || state === 'final' || state === 'habit') detectTouch(active);
   if (state === 'play' && CFG.roundSeconds > 0) {
-    const t = (millis() - roundStart) / (CFG.roundSeconds * 1000);
+    const t = Math.max(0, (millis() - roundStart) / (CFG.roundSeconds * 1000));
     daysLeft = Math.round(lerp(roundDays[0], roundDays[1], Math.min(t, 1)));
     if (t >= 1) endRound('time');
   }
@@ -428,6 +493,7 @@ function draw() {
   if (state !== 'end') {
     const now = activeItems();        // the state may have just changed (e.g. final → habit)
     if (now !== active) layout(now);
+    if (hintNow) drawHint(hintNow);
     drawItems(now); drawBurning();
   }
   drawHUD();
@@ -475,97 +541,170 @@ function paintPill(m, bx, by, o, a = 255) {
   if (o.stroke) { stroke(o.stroke[0], o.stroke[1], o.stroke[2], a); strokeWeight(3); } else noStroke();
   fill(o.bg[0], o.bg[1], o.bg[2], a);
   rect(bx, by, m.w, m.h, m.lines.length === 1 ? m.h / 2 : 10);
-  noStroke(); fill(o.fg[0], o.fg[1], o.fg[2], a); textAlign(LEFT, TOP);
+  noStroke(); fill(o.fg[0], o.fg[1], o.fg[2], a);
   textFont(SANS); textSize(o.size || 18); textStyle(o.bold ? BOLD : NORMAL);
-  m.lines.forEach((l, i) => text(l, bx + m.pad, by + m.pad * 0.7 + i * m.lh));
+  if (m.lines.length > 1) {   // text that wraps is centred inside its pill
+    textAlign(CENTER, TOP);
+    m.lines.forEach((l, i) => text(l, bx + m.w / 2, by + m.pad * 0.7 + i * m.lh));
+  } else {
+    textAlign(LEFT, TOP);
+    text(m.lines[0], bx + m.pad, by + m.pad * 0.7);
+  }
   textStyle(NORMAL);
 }
 
-// A label that starts at the fingertip and runs outward along the finger, turning with it.
-// Fingers pointing up (the usual case) always read from the tip outward, bottom to top.
-// A finger pointing down or sideways-left gets its label flipped so it is never upside down.
-function drawFingerLabel(g, style) {
-  const d = g.dir, m0 = 6;
-  // room left between the tip and the canvas edge, along the finger
-  const room = Math.min(
-    d.x > 1e-3 ? (width - m0 - g.pos.x) / d.x : d.x < -1e-3 ? (m0 - g.pos.x) / d.x : 1e9,
-    d.y > 1e-3 ? (height - m0 - g.pos.y) / d.y : d.y < -1e-3 ? (m0 - g.pos.y) / d.y : 1e9);
-  style.maxW = Math.max(60, Math.min(style.maxW, room - 8));
-  const m = measurePill(g.label, style);
-  const ang = Math.atan2(d.y, d.x);
-  const flip = d.x < 0 && d.y > -0.7;
-  push();
-  translate(g.pos.x, g.pos.y);
-  rotate(flip ? ang + PI : ang);
-  paintPill(m, flip ? -m.w - 4 : 4, -m.h / 2, style);
-  pop();
+// ---------- goal labels: one coloured dot on the fingertip, the words floating above it ----------
+// Colour = the goal's kind (categories.js). Text is horizontal, centred over the dot.
+const catColor = (g) => Categories.color(g.cat || (g.kind === 'habit' ? 'habit' : 'vague'));
+function textShadowOn(blur = 6) { drawingContext.shadowColor = 'rgba(0,0,0,0.8)'; drawingContext.shadowBlur = blur; drawingContext.shadowOffsetY = 1; }
+function textShadowOff() { drawingContext.shadowColor = 'rgba(0,0,0,0)'; drawingContext.shadowBlur = 0; drawingContext.shadowOffsetY = 0; }
+function fitOneLine(str, maxW) {
+  if (textWidth(str) <= maxW) return str;
+  let s = str;
+  while (s.length > 1 && textWidth(s + '…') > maxW) s = s.slice(0, -1);
+  return s.replace(/\s+$/, '') + '…';
 }
+const LABEL_FONT = 'DM Sans';   // plain sans like the reference recording; bundled in fonts/, so it looks the same on every computer
+
+// Measure a fingertip label: its lines and a box centred above the dot.
+function labelBox(g, isTouched) {
+  const size = isTouched ? CFG.labelSize + 5 : CFG.labelSize;
+  textFont(LABEL_FONT); textSize(size); textStyle(g.kept || state === 'final' ? BOLD : NORMAL);
+  let lines = isTouched ? wrapLines(g.label, 300) : [fitOneLine(g.label, CFG.labelWidth)];
+  if (lines.length > 2) { lines = lines.slice(0, 2); lines[1] = fitOneLine(lines[1] + ' …', 300); }
+  const lh = size * 1.18, w = Math.max(...lines.map((l) => textWidth(l))), h = lines.length * lh;
+  const x = constrain(g.pos.x - w / 2, 6, width - w - 6);
+  return { g, lines, size, lh, w, h, x, y: g.pos.y - 14 - h, bold: g.kept || state === 'final' };
+}
+const overlaps = (a, b) => a.x < b.x + b.w + 6 && b.x < a.x + a.w + 6 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2;
 
 function drawItems(active) {
   const touched = touch.slot >= 0 ? active[touch.slot] : null;
-  if (active.some((g) => !g.vis)) {
-    noStroke(); fill(C.cream); textSize(14); textAlign(LEFT, TOP);
-    text(active.length > 4 ? 'Raise both hands to hold these:' : 'Raise a hand:', 24, 160);
-  }
-  active.forEach((g) => {
-    const isTouched = g === touched;
-    const bg = g.kind === 'habit' ? C.red : g.kept ? C.mustard : C.cream;
-    const fg = g.kind === 'habit' ? C.cream : C.ink;
-    const style = { bg, fg, size: isTouched ? 16 : 15, pad: 8, bold: g.kept || state === 'final',
-      maxW: isTouched ? 220 : CFG.labelWidth, maxLines: isTouched ? 4 : 2, stroke: isTouched ? C.mustard : null };
-    if (g.vis) {
-      if (CFG.labelMode === 'along') {
-        drawFingerLabel(g, Object.assign(style, { maxLines: isTouched ? 2 : 1, maxW: isTouched ? 280 : CFG.labelWidth }));
-      } else {  // 'flat': horizontal, edge touching the tip; can overlap when fingers are close
-        const m = measurePill(g.label, style);
-        const reach = Math.min(Math.abs(g.dir.x) > 1e-3 ? m.w / 2 / Math.abs(g.dir.x) : 1e9,
-                               Math.abs(g.dir.y) > 1e-3 ? m.h / 2 / Math.abs(g.dir.y) : 1e9) - 2;
-        drawPill(g.label, g.pos.x + g.dir.x * reach, g.pos.y + g.dir.y * reach, Object.assign(style, { anchor: 'center' }));
-      }
-      stroke(C.ink); strokeWeight(2); fill(bg); circle(g.pos.x, g.pos.y, 13);   // the fingertip itself
-      noStroke();
-    } else {
-      drawPill(g.finger + ': ' + g.label, g.pos.x, g.pos.y, Object.assign(style, { anchor: 'left', maxW: 300 }));
+  // 1. place labels: the touched one keeps its spot; others move up until they don't overlap
+  const vis = active.filter((g) => g.vis);
+  const order = vis.slice().sort((a, b) => (b === touched) - (a === touched) || a.pos.x - b.pos.x);
+  const placed = [];
+  for (const g of order) {
+    const b = labelBox(g, g === touched);
+    for (let tries = 0; tries < 10; tries++) {
+      const hit = placed.find((p) => overlaps(b, p));
+      if (!hit) break;
+      b.y = hit.y - b.h - 3;
     }
-  });
+    b.y = Math.max(6, b.y);
+    placed.push(b);
+  }
+  // 2. dots, leader lines for moved labels, then the words
+  for (const b of placed) {
+    const g = b.g, c = catColor(g), isTouched = g === touched;
+    const gap = g.pos.y - (b.y + b.h);
+    if (gap > 26) { stroke(c[0], c[1], c[2], 170); strokeWeight(1.5); line(g.pos.x, g.pos.y - 9, constrain(g.pos.x, b.x, b.x + b.w), b.y + b.h + 2); }
+    noStroke(); textShadowOn(8);
+    if (g.kept) { stroke(255); strokeWeight(3); }
+    fill(c); circle(g.pos.x, g.pos.y, g.kept || isTouched ? 19 : 14);
+    noStroke();
+  }
+  for (const b of placed) {
+    const c = catColor(b.g);
+    textFont(LABEL_FONT); textSize(b.size); textStyle(b.bold ? BOLD : NORMAL); textAlign(CENTER, TOP); fill(c);
+    b.lines.forEach((l, i) => text(l, b.x + b.w / 2, b.y + i * b.lh));
+  }
+  textShadowOff(); textStyle(NORMAL);
+  // 3. goals whose hand isn't visible: a short list at the left, same dot + words
+  for (const g of active.filter((x) => !x.vis)) {
+    const c = catColor(g);
+    textShadowOn(6); noStroke(); fill(c); circle(g.pos.x + 7, g.pos.y, 12);
+    textFont(LABEL_FONT); textSize(16); textStyle(g.kept ? BOLD : NORMAL); textAlign(LEFT, CENTER);
+    text(fitOneLine(g.finger + ': ' + g.label, 300), g.pos.x + 22, g.pos.y);
+    textShadowOff(); textStyle(NORMAL);
+  }
+  // 4. the touched goal: hold ring between thumb and finger, its next step under the thumb
   if (touched) {
     const g = touched, frac = touch.done ? 1 : Math.min(1, (millis() - touch.start) / (CFG.holdSeconds * 1000));
     const mx = g.vis ? (g.pos.x + g.thumb.x) / 2 : g.pos.x + 270, my = g.vis ? (g.pos.y + g.thumb.y) / 2 : g.pos.y;
-    noFill(); stroke(C.cream[0], C.cream[1], C.cream[2], 90); strokeWeight(6); circle(mx, my, 60);
-    stroke(C.mustard); arc(mx, my, 60, 60, -HALF_PI, -HALF_PI + TWO_PI * frac);
-    drawPill(thumbText(g), g.thumb.x, g.thumb.y + 18, { bg: C.mustard, fg: C.ink, size: 16, maxW: 280, anchor: 'top' });
+    const c = catColor(g);
+    noFill(); stroke(255, 255, 255, 90); strokeWeight(6); circle(mx, my, 60);
+    stroke(c); arc(mx, my, 60, 60, -HALF_PI, -HALF_PI + TWO_PI * frac);
+    noStroke();
+    textFont(LABEL_FONT); textSize(18); textStyle(NORMAL); textAlign(CENTER, TOP);
+    const lines = wrapLines(thumbText(g), 300).slice(0, 3);
+    const tw = Math.max(...lines.map((l) => textWidth(l)));
+    const tx = constrain(g.thumb.x, tw / 2 + 8, width - tw / 2 - 8);
+    const ty = Math.min(g.thumb.y + 22, height - lines.length * 22 - 40);
+    textShadowOn(8); fill(C.cream);
+    lines.forEach((l, i) => text(l, tx, ty + i * 22));
+    textShadowOff();
   }
 }
 
 function drawBurning() {
   for (const b of burning) {
     const t = (millis() - b.t0) / 2500;
-    if (t < 1) drawPill(b.label, b.pos.x + sin(t * 20) * 4, b.pos.y - 14 - t * 90, { bg: C.red, fg: C.cream, size: 17, maxW: 230, alpha: 255 * (1 - t) });
+    if (t >= 1) continue;
+    const c = Categories.color(b.cat), a = 255 * (1 - t);
+    const x = b.pos.x + sin(t * 20) * 4, y = b.pos.y - 14 - t * 90;
+    textShadowOn(8); noStroke(); fill(c[0], c[1], c[2], a); circle(x, y + 16, 12 * (1 - t) + 2);
+    textFont(LABEL_FONT); textSize(CFG.labelSize); textAlign(CENTER, BOTTOM); textStyle(NORMAL);
+    text(fitOneLine(b.label, CFG.labelWidth), constrain(x, 120, width - 120), y);
+    textShadowOff();
   }
 }
 
+// Which kinds of goal are on screen, with their colours (bottom right).
+function drawLegend(active) {
+  const keys = [...new Set(active.filter(Boolean).map((g) => g.cat || 'vague'))];
+  if (!keys.length) return;
+  textFont(LABEL_FONT); textSize(13); textStyle(NORMAL); textAlign(RIGHT, CENTER);
+  let y = height - 44 - (keys.length - 1) * 20;
+  textShadowOn(5);
+  for (const k of keys) {
+    const cat = Categories.BY_KEY[k] || Categories.BY_KEY.vague, c = cat.color;
+    noStroke(); fill(c); circle(width - 26, y, 10);
+    fill(255, 255, 255, 220); text(cat.name, width - 38, y);
+    y += 20;
+  }
+  textShadowOff();
+}
+
+// Instructions: centred, a little below where the player's face usually is.
+function drawHint(lines) {
+  lines = lines.filter(Boolean);
+  if (!lines.length) return;
+  textFont(SANS); textStyle(NORMAL); textSize(20); textAlign(CENTER, TOP);
+  const wrapped = lines.flatMap((l) => l.split('\n')).flatMap((l) => wrapLines(l, Math.min(width - 80, 560)));
+  const lh = 27, w = Math.max(...wrapped.map((l) => textWidth(l))) + 40, h = wrapped.length * lh + 22;
+  const x = width / 2 - w / 2, y = height * CFG.hintY;
+  const bg = CFG.hintColor;
+  noStroke(); fill(bg[0], bg[1], bg[2], 235); rect(x, y, w, h, 14);
+  fill(C.navy); wrapped.forEach((l, i) => text(l, width / 2, y + 11 + i * lh));   // dark text: light panel needs it to stay readable
+}
+
 function drawHUD() {
-  noStroke(); textAlign(LEFT, TOP);
-  fill(C.mustard); textFont(SERIF); textStyle(NORMAL); textSize(60);
-  text('D-' + daysLeft, 24, 16);
-  textFont(SANS); fill(C.cream); textSize(17);
+  noStroke();
+  drawDNumber();
+  const active = activeItems();
   const n = aliveGoals().length, k = aliveGoals().filter((g) => g.kept).length;
   const msg = {
-    play: 'Touch a fingertip with your thumb. Hold ' + CFG.holdSeconds + ' s to keep it.  Kept ' + k + ' of ' + keepLimit + ' (from ' + n + ').',
+    play: 'Touch a fingertip with your thumb. Hold ' + CFG.holdSeconds + ' s to keep it.\nKept ' + k + ' of ' + keepLimit + ' (from ' + n + ').',
     between: 'Round ' + (round + 1) + ' of ' + totalRounds + ' done.',
     final: 'One goal left. Touch it to see what to do this week. Hold to commit.',
     habit: 'The habit you want gone. Touch it for the replacement. Hold to commit.',
   }[state];
-  if (msg) text(msg, 24, 90, Math.min(width - 48, 620));
-  if (state === 'play' && CFG.roundSeconds > 0) {
-    const t = Math.min(1, (millis() - roundStart) / (CFG.roundSeconds * 1000));
+  let extra = '';
+  if (trackerReady && !camError && state !== 'end') {
+    if (!present(0) && !present(1)) extra = 'Raise your hand to the camera.';
+    else if (active.some((g) => g && !g.vis)) extra = active.length > 4 ? 'Raise both hands to hold all your goals.' : 'Raise a hand.';
+  }
+  hintNow = msg && !bigDActive() && !bigD.pending ? [msg, extra] : null;   // drawn next frame, under the goal labels
+  if (state !== 'end' && !bigDActive()) drawLegend(active);
+  if (state === 'play' && CFG.roundSeconds > 0 && !bigD.pending) {
+    const t = Math.max(0, Math.min(1, (millis() - roundStart) / (CFG.roundSeconds * 1000)));
     fill(C.red); rect(0, 0, width * (1 - t), 6);
   }
   if (millis() < noticeUntil && notice) drawPill(notice, width / 2, 24, { bg: C.red, fg: C.cream, size: 18, maxW: 520, anchor: 'top', bold: true });
   if (camError) { drawPill(camError, width / 2, height / 2 - 30, { bg: C.red, fg: C.cream, size: 18, maxW: 560, anchor: 'top' }); }
-  else if (!trackerReady) { fill(C.cream); textAlign(CENTER, CENTER); textSize(22); text('Loading hand tracking…', width / 2, height / 2); }
-  else if (!present(0) && !present(1) && state !== 'end') { fill(C.cream); textAlign(CENTER, CENTER); textSize(20); text('Raise your hand to the camera', width / 2, height - 60); }
-  fill(C.cream[0], C.cream[1], C.cream[2], 170); textAlign(LEFT, BOTTOM); textSize(13);
+  else if (!trackerReady) { fill(C.cream); textFont(SANS); textAlign(CENTER, CENTER); textSize(22); text('Loading hand tracking…', width / 2, height / 2); }
+  textFont(SANS); fill(C.cream[0], C.cream[1], C.cream[2], 170); textAlign(LEFT, BOTTOM); textSize(13);
   text(aiStatus + '    ' + touchStatus + '    D debug · R next player · S save', 24, height - 16);
 }
 

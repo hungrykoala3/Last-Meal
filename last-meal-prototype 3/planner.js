@@ -291,7 +291,7 @@
   }
 
   window.Planner = {
-    load, useOllama, plan, templatePlan, duplicates, loadEmbedder, hasWebGPU, TUNED_SYSTEM,
+    load, useOllama, plan, templatePlan, duplicates, embed, loadEmbedder, hasWebGPU, TUNED_SYSTEM,
     clearCache: () => cache.clear(),
     get info() { return info; }, MODELS,
     _test: { parseJSON, clean, buildMessages, userLine }

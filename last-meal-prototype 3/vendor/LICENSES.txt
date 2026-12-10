@@ -1,0 +1,13 @@
+vendor/shadergradient.bundle.js bundles these open-source packages (all MIT licensed). Full license texts are at the end of the bundle file.
+
+react 18.3.1 — MIT
+react-dom 18.3.1 — MIT
+scheduler 0.21.0 — MIT
+three 0.169.0 (newer three.js versions removed a shader piece ShaderGradient uses) — MIT
+@react-three/fiber 8.18.0 — MIT
+@shadergradient/react 2.4.20 — MIT
+three-stdlib 2.36.1 — MIT
+camera-controls 3.1.2 — MIT
+@react-spring/three 9.7.5 — MIT
+
+Rebuild: see entry.js in this folder (esbuild, --format=iife).

@@ -184,7 +184,7 @@ async function train() {
   training = false; $('train').disabled = false;
 }
 
-async function evaluate(test) {
+async function evaluate(test, title) {
   const m = Object.fromEntries(LABELS.map((a) => [a, Object.fromEntries(LABELS.map((b) => [b, 0]))]));
   let right = 0;
   for (const s of test) {
@@ -194,7 +194,9 @@ async function evaluate(test) {
     if (p === s.y) right++;
   }
   const acc = right / test.length;
-  $('trainStatus').textContent = 'Test accuracy: ' + (acc * 100).toFixed(1) + '% (' + right + ' of ' + test.length + ' held-out samples). Final loss ' + lossLog[lossLog.length - 1].toFixed(3) + '.';
+  $('trainStatus').textContent = title
+    ? title + ': ' + (acc * 100).toFixed(1) + '% correct (' + right + ' of ' + test.length + ' samples the model never saw).'
+    : 'Test accuracy: ' + (acc * 100).toFixed(1) + '% (' + right + ' of ' + test.length + ' held-out samples). Final loss ' + lossLog[lossLog.length - 1].toFixed(3) + '.';
   let html = '<table><tr><th>true ↓ / predicted →</th>' + LABELS.map((l) => '<th>' + l + '</th>').join('') + '<th>correct</th></tr>';
   for (const a of LABELS) {
     const total = LABELS.reduce((s, b) => s + m[a][b], 0);
@@ -202,7 +204,7 @@ async function evaluate(test) {
       '<td>' + (total ? Math.round((m[a][a] / total) * 100) : 0) + '%</td></tr>';
   }
   $('matrix').innerHTML = html + '</table><small>Each row is the pose you actually made; each column is what the model guessed. Numbers off the shaded diagonal are mistakes. Screenshot this for your write-up.</small>';
-  window.lastEvaluation = { accuracy: acc, matrix: m };
+  window.lastEvaluation = { accuracy: acc, matrix: m, title: title || 'held-out 20%' };
 }
 
 // ---------- buttons ----------
@@ -224,6 +226,24 @@ function bindUI() {
         updateCounts();
         $('recStatus').textContent = 'Added ' + ok.length + ' samples from ' + f.name + '.';
       } catch (err) { $('recStatus').textContent = 'Could not read that file: ' + err; }
+    };
+    reader.readAsText(f);
+    e.target.value = '';
+  });
+  // Test on a separate recording: evaluated only, never added to the training samples.
+  $('testFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!nn || !trained) { $('trainStatus').textContent = 'Train or load a model first, then test it.'; e.target.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const d = JSON.parse(reader.result);
+        const ok = (d.samples || []).filter((s) => Array.isArray(s.x) && s.x.length === HandFeatures.SIZE && LABELS.includes(s.y));
+        if (!ok.length) { $('trainStatus').textContent = 'No usable samples in ' + f.name + '.'; return; }
+        $('trainStatus').textContent = 'Testing on ' + ok.length + ' samples from ' + f.name + '…';
+        await evaluate(ok, 'Separate recording (' + f.name + ')');
+      } catch (err) { $('trainStatus').textContent = 'Could not read that file: ' + err; }
     };
     reader.readAsText(f);
     e.target.value = '';
